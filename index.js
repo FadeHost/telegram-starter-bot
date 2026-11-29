@@ -1,142 +1,681 @@
-// A Telegram bot you can deploy in one click and then make your own.
-//
-// Two ways to receive updates:
-//   polling (default): the bot asks Telegram for updates. Works everywhere,
-//     needs no web address, fine for almost every bot.
-//   webhook: Telegram pushes updates to https://<your app>/telegram. Set
-//     TELEGRAM_MODE=webhook and WEBHOOK_URL to the app's public address.
-//
-// Handlers live in src/commands.js. This file only wires things up.
 
-import http from "node:http"
-import { Bot, webhookCallback } from "grammy"
-import { registerCommands } from "./src/commands.js"
+const { Telegraf, Markup } = require("telegraf");
+const fs = require("fs");
+const path = require("path");
 
-const token = process.env.TELEGRAM_BOT_TOKEN
-if (!token) {
-  console.error("TELEGRAM_BOT_TOKEN is missing. Open Telegram, talk to @BotFather, send /newbot, and set the token it gives you as an environment variable.")
-  process.exit(1)
+// ======================================
+// 1. SETTINGS
+// ======================================
+
+const TOKEN =
+  process.env.BOT_TOKEN ||
+  process.env.TELEGRAM_BOT_TOKEN ||
+  process.env.TELEGRAM_TOKEN ||
+  process.env.TOKEN;
+
+const ADMIN_ID = 6853868001;
+
+const TRON_WALLET = "TY82m8V13p216g6KFWN6cagqKpko98bKFS";
+const USDT_WALLET = "0xd8F0B7E7B4D6B881a9198B509eEa12ED0ebb6BA4";
+
+const MIN_TRX = 2;
+const MIN_USDT = 0.5;
+const MIN_BALANCE = 100000;
+
+if (!TOKEN) {
+  throw new Error("BOT_TOKEN is missing in Environment Variables");
 }
 
-const mode = (process.env.TELEGRAM_MODE || "polling").trim().toLowerCase()
-const bot = new Bot(token)
+const DB_FILE = path.join(__dirname, "wallet-data.json");
 
-registerCommands(bot)
+// ======================================
+// 2. DATABASE
+// ======================================
+
+function loadDB() {
+  if (!fs.existsSync(DB_FILE)) {
+    return {
+      users: {},
+      deposits: [],
+      orders: [],
+      nextDepositId: 1,
+      nextOrderId: 1
+    };
+  }
+
+  return JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
+}
+
+let db = loadDB();
+
+function saveDB() {
+  const temp = DB_FILE + ".tmp";
+  fs.writeFileSync(temp, JSON.stringify(db, null, 2));
+  fs.renameSync(temp, DB_FILE);
+}
+
+function getUser(id) {
+  const key = String(id);
+
+  if (!db.users[key]) {
+    db.users[key] = { balance: 0, state: null };
+    saveDB();
+  }
+
+  return db.users[key];
+}
+
+function money(value) {
+  return Number(value).toLocaleString("en-US");
+}
+
+function isAdmin(ctx) {
+  return ctx.from && ctx.from.id === ADMIN_ID;
+}
+
+function mainMenu() {
+  return Markup.inlineKeyboard([
+    [
+      Markup.button.callback("💱 تبدیل به ووچر", "exchange"),
+      Markup.button.callback("👛 کیف پول", "wallet")
+    ],
+    [
+      Markup.button.callback("📜 تاریخچه تراکنش‌ها", "history")
+    ]
+  ]);
+}
+
+function backButton(target = "home") {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback("🔙 بازگشت", target)]
+  ]);
+}
+
+// ======================================
+// 3. BOT START
+// ======================================
+
+const bot = new Telegraf(TOKEN);
+
+bot.start(async (ctx) => {
+  const user = getUser(ctx.from.id);
+  user.state = null;
+  saveDB();
+
+  await ctx.reply(
+    "🤖 به ربات هات ووچر خوش آمدید!\n\n" +
+    "از منوی زیر گزینه موردنظر خود را انتخاب کنید.\n\n" +
+    `💰 موجودی شما: ${money(user.balance)} تومان`,
+    mainMenu()
+  );
+});
+
+// ======================================
+// 4. MAIN MENU
+// ======================================
+
+bot.action("home", async (ctx) => {
+  await ctx.answerCbQuery();
+
+  const user = getUser(ctx.from.id);
+  user.state = null;
+  saveDB();
+
+  await ctx.editMessageText(
+    "🏠 منوی اصلی\n\n" +
+    `💰 موجودی شما: ${money(user.balance)} تومان`,
+    mainMenu()
+  );
+});
+
+// ======================================
+// 5. WALLET
+// ======================================
+
+bot.action("wallet", async (ctx) => {
+  await ctx.answerCbQuery();
+
+  const user = getUser(ctx.from.id);
+  user.state = null;
+  saveDB();
+
+  await ctx.editMessageText(
+    "👛 کیف پول شما\n\n" +
+    `💰 موجودی: ${money(user.balance)} تومان`,
+    Markup.inlineKeyboard([
+      [Markup.button.callback("➕ شارژ کیف پول", "charge")],
+      [Markup.button.callback("🔙 بازگشت", "home")]
+    ])
+  );
+});
+
+bot.action("charge", async (ctx) => {
+  await ctx.answerCbQuery();
+
+  const user = getUser(ctx.from.id);
+  user.state = null;
+  saveDB();
+
+  await ctx.editMessageText(
+    "💳 ارز موردنظر برای شارژ را انتخاب کنید:",
+    Markup.inlineKeyboard([
+      [Markup.button.callback("🔺 ترون TRX | TRC20", "coin_trx")],
+      [Markup.button.callback("₮ تتر USDT | BEP20", "coin_usdt")],
+      [Markup.button.callback("🔙 بازگشت", "wallet")]
+    ])
+  );
+});
+
+// ======================================
+// 6. TRON DEPOSIT
+// ======================================
+
+bot.action("coin_trx", async (ctx) => {
+  await ctx.answerCbQuery();
+
+  const user = getUser(ctx.from.id);
+  user.state = "waiting_trx_amount";
+  saveDB();
+
+  await ctx.editMessageText(
+    "🔺 شارژ کیف پول با ترون\n\n" +
+    "لطفاً مقدار ترون موردنظر را به آدرس زیر واریز کنید:\n\n" +
+    `📥 آدرس کیف پول:\n${TRON_WALLET}\n\n` +
+    "🌐 شبکه: TRC20\n" +
+    `حداقل واریز: ${MIN_TRX} TRX\n\n` +
+    "⚠️ فقط از شبکه TRC20 استفاده کنید.\n\n" +
+    "مقدار واریزی خود را به صورت عدد ارسال کنید.",
+    backButton("charge")
+  );
+});
+
+// ======================================
+// 7. USDT DEPOSIT
+// ======================================
+
+bot.action("coin_usdt", async (ctx) => {
+  await ctx.answerCbQuery();
+
+  const user = getUser(ctx.from.id);
+  user.state = "waiting_usdt_amount";
+  saveDB();
+
+  await ctx.editMessageText(
+    "₮ شارژ کیف پول با تتر\n\n" +
+    "لطفاً مقدار تتر موردنظر را به آدرس زیر واریز کنید:\n\n" +
+    `📥 آدرس کیف پول:\n${USDT_WALLET}\n\n` +
+    "🌐 شبکه: BEP20 (BSC)\n" +
+    `حداقل واریز: ${MIN_USDT} USDT\n\n` +
+    "⚠️ فقط از شبکه BEP20 استفاده کنید.\n\n" +
+    "مقدار واریزی خود را به صورت عدد ارسال کنید.",
+    backButton("charge")
+  );
+});
+
+// ======================================
+// 8. EXCHANGE
+// ======================================
+
+bot.action("exchange", async (ctx) => {
+  await ctx.answerCbQuery();
+
+  const user = getUser(ctx.from.id);
+  user.state = null;
+  saveDB();
+
+  if (user.balance < MIN_BALANCE) {
+    await ctx.editMessageText(
+      "❌ موجودی شما کمتر از ۱۰۰٬۰۰۰ تومان است.\n\n" +
+      "برای تبدیل ووچر لطفاً حساب خود را از طریق کیف پول شارژ کنید.",
+      Markup.inlineKeyboard([
+        [Markup.button.callback("👛 شارژ کیف پول", "charge")],
+        [Markup.button.callback("🔙 بازگشت", "home")]
+      ])
+    );
+    return;
+  }
+
+  user.state = "waiting_order_amount";
+  saveDB();
+
+  await ctx.editMessageText(
+    "💱 خرید هات ووچر\n\n" +
+    `💰 موجودی شما: ${money(user.balance)} تومان\n\n` +
+    "مبلغ ووچر موردنظر را به تومان ارسال کنید.\n" +
+    "حداقل سفارش: ۱۰۰٬۰۰۰ تومان"
+  );
+});
+
+// ======================================
+// 9. HISTORY
+// ======================================
+
+bot.action("history", async (ctx) => {
+  await ctx.answerCbQuery();
+
+  const uid = String(ctx.from.id);
+  const user = getUser(uid);
+
+  const deposits = db.deposits
+    .filter(d => d.userId === uid)
+    .slice(-5)
+    .reverse();
+
+  const orders = db.orders
+    .filter(o => o.userId === uid)
+    .slice(-5)
+    .reverse();
+
+  let msg = "📜 تاریخچه تراکنش‌ها\n\n";
+  msg += `💰 موجودی: ${money(user.balance)} تومان\n\n`;
+  msg += "واریزی‌ها:\n";
+
+  if (!deposits.length) {
+    msg += "واریزی ثبت نشده است.\n";
+  }
+
+  for (const d of deposits) {
+    msg += `#${d.id} | ${d.coin} | ${d.status}\n`;
+  }
+
+  msg += "\nسفارش‌های ووچر:\n";
+
+  if (!orders.length) {
+    msg += "سفارشی ثبت نشده است.\n";
+  }
+
+  for (const o of orders) {
+    msg += `#${o.id} | ${money(o.amount)} تومان | ${o.status}\n`;
+  }
+
+  await ctx.editMessageText(msg, mainMenu());
+});
+
+// ======================================
+// 10. ADMIN PANEL
+// ======================================
+
+bot.command("admin", async (ctx) => {
+  if (!isAdmin(ctx)) return;
+
+  const deposits = db.deposits.filter(d => d.status === "pending");
+  const orders = db.orders.filter(o => o.status === "pending");
+
+  let msg = "🛠 پنل مدیریت\n\n";
+  msg += "واریزی‌های در انتظار:\n";
+
+  if (!deposits.length) msg += "موردی وجود ندارد.\n";
+
+  for (const d of deposits) {
+    msg +=
+      `\nشماره: ${d.id}\n` +
+      `کاربر: ${d.userId}\n` +
+      `ارز: ${d.coin}\n` +
+      `مقدار اعلامی: ${d.cryptoAmount}\n` +
+      `TXID: ${d.txid}\n`;
+  }
+
+  msg += "\nسفارش‌های در انتظار:\n";
+
+  if (!orders.length) msg += "موردی وجود ندارد.\n";
+
+  for (const o of orders) {
+    msg +=
+      `\nشماره: ${o.id}\n` +
+      `کاربر: ${o.userId}\n` +
+      `مبلغ: ${money(o.amount)} تومان\n`;
+  }
+
+  msg +=
+    "\nدستورات:\n" +
+    "/approve ID مبلغ_تومان\n" +
+    "/reject ID\n" +
+    "/deliver ID کد_ووچر\n" +
+    "/refund ID";
+
+  await ctx.reply(msg);
+});
+
+// ======================================
+// 11. APPROVE DEPOSIT
+// ======================================
+
+bot.command("approve", async (ctx) => {
+  if (!isAdmin(ctx)) return;
+
+  const args = ctx.message.text.trim().split(/\s+/);
+  const id = Number(args[1]);
+  const amount = Number(args[2]);
+
+  if (
+    !Number.isSafeInteger(id) ||
+    !Number.isSafeInteger(amount) ||
+    amount <= 0
+  ) {
+    await ctx.reply("فرمت صحیح:\n/approve ID مبلغ_تومان");
+    return;
+  }
+
+  const deposit = db.deposits.find(
+    d => d.id === id && d.status === "pending"
+  );
+
+  if (!deposit) {
+    await ctx.reply("واریزی پیدا نشد یا قبلاً بررسی شده است.");
+    return;
+  }
+
+  const user = getUser(deposit.userId);
+
+  deposit.status = "approved";
+  deposit.amountToman = amount;
+  user.balance += amount;
+
+  saveDB();
+
+  await ctx.reply(
+    `✅ واریزی شماره ${id} تأیید شد.\n` +
+    `مبلغ افزوده‌شده: ${money(amount)} تومان`
+  );
+
+  await ctx.telegram.sendMessage(
+    Number(deposit.userId),
+    "✅ واریزی شما تأیید شد.\n\n" +
+    `مبلغ افزوده‌شده: ${money(amount)} تومان\n` +
+    `موجودی جدید: ${money(user.balance)} تومان`
+  );
+});
+
+// ======================================
+// 12. REJECT DEPOSIT
+// ======================================
+
+bot.command("reject", async (ctx) => {
+  if (!isAdmin(ctx)) return;
+
+  const id = Number(ctx.message.text.trim().split(/\s+/)[1]);
+
+  if (!Number.isSafeInteger(id)) {
+    await ctx.reply("فرمت: /reject ID");
+    return;
+  }
+
+  const deposit = db.deposits.find(
+    d => d.id === id && d.status === "pending"
+  );
+
+  if (!deposit) {
+    await ctx.reply("واریزی پیدا نشد.");
+    return;
+  }
+
+  deposit.status = "rejected";
+  saveDB();
+
+  await ctx.reply("❌ واریزی رد شد.");
+
+  await ctx.telegram.sendMessage(
+    Number(deposit.userId),
+    "❌ واریزی شما تأیید نشد."
+  );
+});
+
+// ======================================
+// 13. DELIVER VOUCHER
+// ======================================
+
+bot.command("deliver", async (ctx) => {
+  if (!isAdmin(ctx)) return;
+
+  const args = ctx.message.text.trim().split(/\s+/);
+  const id = Number(args[1]);
+  const code = args.slice(2).join(" ");
+
+  if (!Number.isSafeInteger(id) || !code) {
+    await ctx.reply("فرمت:\n/deliver ID کد_ووچر");
+    return;
+  }
+
+  const order = db.orders.find(
+    o => o.id === id && o.status === "pending"
+  );
+
+  if (!order) {
+    await ctx.reply("سفارش پیدا نشد.");
+    return;
+  }
+
+  try {
+    await ctx.telegram.sendMessage(
+      Number(order.userId),
+      "🎉 سفارش شما تکمیل شد!\n\n" +
+      `🎁 کد هات ووچر:\n${code}`
+    );
+
+    order.status = "delivered";
+    order.deliveredAt = new Date().toISOString();
+    saveDB();
+
+    await ctx.reply("✅ کد ووچر ارسال شد.");
+  } catch (error) {
+    console.error(error);
+    await ctx.reply("ارسال کد انجام نشد. سفارش همچنان در انتظار است.");
+  }
+});
+
+// ======================================
+// 14. REFUND ORDER
+// ======================================
+
+bot.command("refund", async (ctx) => {
+  if (!isAdmin(ctx)) return;
+
+  const id = Number(ctx.message.text.trim().split(/\s+/)[1]);
+
+  if (!Number.isSafeInteger(id)) {
+    await ctx.reply("فرمت: /refund ID");
+    return;
+  }
+
+  const order = db.orders.find(
+    o => o.id === id && o.status === "pending"
+  );
+
+  if (!order) {
+    await ctx.reply("سفارش پیدا نشد.");
+    return;
+  }
+
+  const user = getUser(order.userId);
+
+  user.balance += order.amount;
+  order.status = "refunded";
+  saveDB();
+
+  await ctx.reply("✅ مبلغ سفارش بازگردانده شد.");
+
+  await ctx.telegram.sendMessage(
+    Number(order.userId),
+    `سفارش لغو شد.\n${money(order.amount)} تومان به کیف پول شما برگشت.`
+  );
+});
+
+// ======================================
+// 15. CANCEL
+// ======================================
+
+bot.command("cancel", async (ctx) => {
+  const user = getUser(ctx.from.id);
+  user.state = null;
+  saveDB();
+
+  await ctx.reply("عملیات لغو شد.", mainMenu());
+});
+
+// ======================================
+// 16. USER TEXT MESSAGES
+// ======================================
+
+bot.on("text", async (ctx) => {
+  const uid = String(ctx.from.id);
+  const user = getUser(uid);
+  const message = ctx.message.text.trim();
+
+  if (message.startsWith("/")) return;
+
+  // Deposit amount
+  if (
+    user.state === "waiting_trx_amount" ||
+    user.state === "waiting_usdt_amount"
+  ) {
+    const coin = user.state === "waiting_trx_amount" ? "TRX" : "USDT";
+    const amount = Number(message.replace(",", "."));
+    const minimum = coin === "TRX" ? MIN_TRX : MIN_USDT;
+
+    if (!Number.isFinite(amount) || amount < minimum) {
+      await ctx.reply(
+        `❌ حداقل واریز ${minimum} ${coin} است. دوباره مقدار را ارسال کنید.`
+      );
+      return;
+    }
+
+    user.pendingAmount = amount;
+    user.state = coin === "TRX" ? "waiting_trx_txid" : "waiting_usdt_txid";
+    saveDB();
+
+    await ctx.reply(
+      `مقدار اعلامی: ${amount} ${coin}\n\n` +
+      "حالا شناسه تراکنش (TXID) را ارسال کنید."
+    );
+    return;
+  }
+
+  // Deposit TXID
+  if (
+    user.state === "waiting_trx_txid" ||
+    user.state === "waiting_usdt_txid"
+  ) {
+    const coin = user.state === "waiting_trx_txid" ? "TRX" : "USDT";
+
+    if (message.length < 20 || message.length > 150) {
+      await ctx.reply("❌ شناسه تراکنش صحیح نیست. دوباره ارسال کنید.");
+      return;
+    }
+
+    if (db.deposits.some(d => d.txid === message)) {
+      await ctx.reply("❌ این شناسه قبلاً ثبت شده است.");
+      return;
+    }
+
+    const deposit = {
+      id: db.nextDepositId++,
+      userId: uid,
+      coin,
+      cryptoAmount: user.pendingAmount,
+      txid: message,
+      status: "pending",
+      createdAt: new Date().toISOString()
+    };
+
+    db.deposits.push(deposit);
+    user.state = null;
+    user.pendingAmount = null;
+    saveDB();
+
+    await ctx.reply(
+      `✅ درخواست واریز ثبت شد.\nشماره پیگیری: ${deposit.id}\n\n` +
+      "پس از بررسی تراکنش توسط مدیریت، نتیجه اعلام می‌شود.",
+      mainMenu()
+    );
+
+    await ctx.telegram.sendMessage(
+      ADMIN_ID,
+      "🔔 واریزی جدید\n\n" +
+      `شماره: ${deposit.id}\n` +
+      `کاربر: ${uid}\n` +
+      `ارز: ${coin}\n` +
+      `مقدار اعلامی: ${deposit.cryptoAmount}\n` +
+      `TXID: ${message}\n\n` +
+      `/approve ${deposit.id} مبلغ_تومان\n` +
+      `/reject ${deposit.id}`
+    );
+    return;
+  }
+
+  // Voucher order
+  if (user.state === "waiting_order_amount") {
+    const amount = Number(message.replace(/[,\s٬]/g, ""));
+
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      await ctx.reply("❌ مبلغ را به صورت عدد صحیح وارد کنید.");
+      return;
+    }
+
+    if (amount < MIN_BALANCE) {
+      await ctx.reply("حداقل سفارش ۱۰۰٬۰۰۰ تومان است.");
+      return;
+    }
+
+    if (amount > user.balance) {
+      await ctx.reply(
+        `❌ موجودی کافی نیست.\nموجودی: ${money(user.balance)} تومان`
+      );
+      return;
+    }
+
+    user.balance -= amount;
+
+    const order = {
+      id: db.nextOrderId++,
+      userId: uid,
+      amount,
+      status: "pending",
+      createdAt: new Date().toISOString()
+    };
+
+    db.orders.push(order);
+    user.state = null;
+    saveDB();
+
+    await ctx.reply(
+      "✅ سفارش شما ثبت شد.\n\n" +
+      `شماره سفارش: ${order.id}\n` +
+      `مبلغ: ${money(amount)} تومان\n\n` +
+      "پس از بررسی مدیریت، کد ووچر برای شما ارسال می‌شود.",
+      mainMenu()
+    );
+
+    await ctx.telegram.sendMessage(
+      ADMIN_ID,
+      "🛒 سفارش جدید\n\n" +
+      `شماره: ${order.id}\n` +
+      `کاربر: ${uid}\n` +
+      `مبلغ: ${money(amount)} تومان\n\n` +
+      `/deliver ${order.id} کد_ووچر\n` +
+      `/refund ${order.id}`
+    );
+    return;
+  }
+
+  await ctx.reply("لطفاً از منوی ربات استفاده کنید.", mainMenu());
+});
+
+// ======================================
+// 17. ERROR HANDLING
+// ======================================
 
 bot.catch((err) => {
-  console.error("[bot] error while handling an update:", err.error ?? err)
-})
+  console.error("Telegram bot error:", err);
+});
 
-function explain(err) {
-  const code = err?.error_code ?? err?.response?.error_code
-  if (code === 401) {
-    console.error("Telegram rejected the token (401 Unauthorized). Copy it again from @BotFather; a revoked token stops working at once.")
-  } else if (code === 404) {
-    console.error("Telegram answered 404: the token is not a bot token. It looks like 123456789:AAF... and comes from @BotFather.")
-  } else {
-    console.error("[bot] could not reach Telegram:", err?.message ?? err)
-  }
-}
+// ======================================
+// 18. START BOT
+// ======================================
 
-async function main() {
-  let me
-  try {
-    me = await bot.api.getMe()
-  } catch (err) {
-    explain(err)
-    process.exit(1)
-  }
-  console.log(`[bot] logged in as @${me.username} (${mode} mode)`)
+bot.launch()
+  .then(() => console.log("Hot Voucher Bot is running!"))
+  .catch((err) => console.error("Startup error:", err));
 
-  if (mode === "webhook") {
-    const url = (process.env.WEBHOOK_URL || "").trim().replace(/\/$/, "")
-    if (!url.startsWith("https://")) {
-      console.error("WEBHOOK_URL is missing or not https. Set it to the app's public address, for example https://my-bot.fadehost.app")
-      process.exit(1)
-    }
-    const secret = (process.env.WEBHOOK_SECRET || "").trim() || undefined
-    const port = Number(process.env.PORT || 3000)
-    const handle = webhookCallback(bot, "http", { secretToken: secret })
+process.once("SIGINT", () => bot.stop("SIGINT"));
+process.once("SIGTERM", () => bot.stop("SIGTERM"));
 
-    http
-      .createServer((req, res) => {
-        if (req.method === "POST" && req.url === "/telegram") return handle(req, res)
-        if (req.method === "GET" && req.url === "/") {
-          res.writeHead(200, { "content-type": "text/plain" })
-          return res.end(`@${me.username} is running`)
-        }
-        res.writeHead(404)
-        res.end()
-      })
-      .listen(port, () => console.log(`[bot] webhook server listening on port ${port}`))
-
-    await bot.api.setWebhook(`${url}/telegram`, { secret_token: secret })
-    console.log(`[bot] webhook set to ${url}/telegram`)
-    return
-  }
-
-  // Polling: make sure no webhook is left over from an earlier webhook run.
-  await bot.api.deleteWebhook().catch(() => {})
-
-  // Telegram gives a bot's updates to one poller at a time. When the same
-  // token is already running somewhere else (your own computer, another
-  // host, a second copy of this app), Telegram answers 409 and this copy
-  // loses. It does not crash over that: it waits, asks again less and less
-  // often, and takes over by itself once the other copy has stopped.
-  let wait = 20
-  let waitingForOther = false
-  for (;;) {
-    const began = Date.now()
-    let settled
-    try {
-      await bot.start({
-        onStart: () => {
-          if (!waitingForOther) {
-            console.log("[bot] polling for updates")
-            return
-          }
-          // The library reports a start before the first poll is answered,
-          // so only a poll that survives a while means the other copy is gone.
-          settled = setTimeout(() => {
-            waitingForOther = false
-            wait = 20
-            console.log("[bot] the other copy has stopped, this one is receiving updates now")
-          }, 45_000)
-        },
-      })
-      return
-    } catch (err) {
-      clearTimeout(settled)
-      const code = err?.error_code ?? err?.response?.error_code
-      if (code === 401 || code === 404) {
-        explain(err)
-        process.exit(1)
-      }
-      // It had been running fine for a while: this is a new episode.
-      if (Date.now() - began > 120_000) {
-        wait = 20
-        waitingForOther = false
-      }
-      if (code === 409) {
-        if (!waitingForOther) {
-          console.error("[bot] another copy of this bot is running with the same token, and Telegram allows one at a time. Stop the other copy and this one takes over by itself. Nothing else needs to change here.")
-          waitingForOther = true
-        }
-      } else {
-        console.error("[bot] polling stopped:", err?.message ?? err)
-      }
-      console.error(`[bot] trying again in ${wait} seconds`)
-      await new Promise((resolve) => setTimeout(resolve, wait * 1000))
-      wait = Math.min(wait * 2, 300)
-    }
-  }
-}
-
-for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.once(signal, () => {
-    console.log(`[bot] ${signal}, stopping`)
-    bot.stop().finally(() => process.exit(0))
-  })
-}
-
-main()
