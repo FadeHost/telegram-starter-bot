@@ -1,7 +1,5 @@
 import { InlineKeyboard } from "grammy";
-
 export function registerCommands(bot) {
-
   // منوی اصلی نکسورا
   const mainMenu = new InlineKeyboard()
     .text("🛍 خرید اشتراک", "buy")
@@ -12,22 +10,18 @@ export function registerCommands(bot) {
     .row()
     .text("🎧 پشتیبانی", "support")
     .text("📚 آموزش اتصال", "guide");
-
   // دستور شروع
   bot.command("start", async (ctx) => {
     await ctx.reply(
       `💜 به نکسورا وی‌پی‌ان خوش آمدید!
-
 ⚡ خرید آسان و سریع
 📦 مشاهده پلن‌های اشتراک
 🔄 تمدید سرویس
 🎧 پشتیبانی مشتریان
-
 برای شروع یکی از گزینه‌های زیر را انتخاب کنید 👇`,
       { reply_markup: mainMenu }
     );
   });
-
   // خرید اشتراک
   bot.callbackQuery("buy", async (ctx) => {
     await ctx.answerCallbackQuery();
@@ -35,7 +29,6 @@ export function registerCommands(bot) {
       "🛍 بخش خرید اشتراک\n\nپلن‌های فروش به‌زودی اضافه می‌شوند."
     );
   });
-
   // تمدید اشتراک
   bot.callbackQuery("renew", async (ctx) => {
     await ctx.answerCallbackQuery();
@@ -43,7 +36,6 @@ export function registerCommands(bot) {
       "🔄 برای تمدید اشتراک، با پشتیبانی تماس بگیرید."
     );
   });
-
   // حساب کاربری
   bot.callbackQuery("account", async (ctx) => {
     await ctx.answerCallbackQuery();
@@ -54,7 +46,6 @@ export function registerCommands(bot) {
 نام: ${ctx.from.first_name}`
     );
   });
-
   // کیف پول
   bot.callbackQuery("wallet", async (ctx) => {
     await ctx.answerCallbackQuery();
@@ -62,7 +53,6 @@ export function registerCommands(bot) {
       "💰 کیف پول شما\n\nموجودی: صفر"
     );
   });
-
   // پشتیبانی
   bot.callbackQuery("support", async (ctx) => {
     await ctx.answerCallbackQuery();
@@ -70,7 +60,6 @@ export function registerCommands(bot) {
       "🎧 پیام خود را برای پشتیبانی ارسال کنید."
     );
   });
-
   // آموزش اتصال
   bot.callbackQuery("guide", async (ctx) => {
     await ctx.answerCallbackQuery();
@@ -78,12 +67,10 @@ export function registerCommands(bot) {
       "📚 آموزش اتصال به‌زودی در این قسمت قرار می‌گیرد."
     );
   });
-
   // راهنما
   bot.command("help", async (ctx) => {
     await ctx.reply(
       "برای نمایش منوی اصلی، دستور /start را ارسال کنید."
     );
   });
-
 }
