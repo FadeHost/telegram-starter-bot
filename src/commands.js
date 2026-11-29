@@ -1,24 +1,70 @@
-// Your bot's behaviour. Add commands here; grammY's docs (grammy.dev) cover
-// keyboards, sessions, files, inline queries and everything else.
 
-import { InlineKeyboard } from "grammy"
+import { InlineKeyboard } from "grammy";
 
 export function registerCommands(bot) {
-  bot.command("start", (ctx) =>
-    ctx.reply(`Hi ${ctx.from?.first_name ?? "there"}. I am alive and hosted on FadeHost. Send /help to see what I can do.`, {
-      reply_markup: new InlineKeyboard().text("Ping me", "ping"),
-    }),
-  )
 
-  bot.command("help", (ctx) =>
-    ctx.reply(["Commands:", "/start  say hello", "/help   this list", "/ping   check I am awake", "/id     show chat and user ids", "", "Send me any text and I echo it back."].join("\n")),
-  )
+  const mainMenu = new InlineKeyboard()
+    .text("🛍 خرید اشتراک", "buy")
+    .text("🔄 تمدید اشتراک", "renew")
+    .row()
+    .text("👤 حساب کاربری", "account")
+    .text("💰 کیف پول", "wallet")
+    .row()
+    .text("🎧 پشتیبانی", "support")
+    .text("📚 آموزش اتصال", "guide");
 
-  bot.command("ping", (ctx) => ctx.reply("pong"))
+  bot.command("start", async (ctx) => {
+    await ctx.reply(
+      `💜 به نکسورا وی‌پی‌ان خوش آمدید!
 
-  bot.command("id", (ctx) => ctx.reply(`Chat id: ${ctx.chat.id}\nYour id: ${ctx.from?.id ?? "unknown"}`))
+⚡ خرید و مدیریت اشتراک
+📦 مشاهده پلن‌های موجود
+🔄 تمدید سرویس
+🎧 پشتیبانی مشتریان
 
-  bot.callbackQuery("ping", (ctx) => ctx.answerCallbackQuery({ text: "pong" }))
+برای شروع یکی از گزینه‌های زیر را انتخاب کنید 👇`,
+      { reply_markup: mainMenu }
+    );
+  });
 
-  bot.on("message:text", (ctx) => ctx.reply(ctx.message.text))
+  bot.callbackQuery("buy", async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await ctx.reply(
+      "🛍 بخش خرید اشتراک\n\nبه‌زودی پلن‌های قابل خرید در این قسمت نمایش داده می‌شوند."
+    );
+  });
+
+  bot.callbackQuery("renew", async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await ctx.reply("🔄 برای تمدید اشتراک، لطفاً با پشتیبانی تماس بگیرید.");
+  });
+
+  bot.callbackQuery("account", async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await ctx.reply(
+      `👤 حساب کاربری شما
+
+شناسه تلگرام: ${ctx.from.id}
+نام: ${ctx.from.first_name}`
+    );
+  });
+
+  bot.callbackQuery("wallet", async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await ctx.reply("💰 موجودی کیف پول: در حال حاضر قابل نمایش نیست.");
+  });
+
+  bot.callbackQuery("support", async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await ctx.reply("🎧 برای دریافت پشتیبانی، پیام خود را ارسال کنید.");
+  });
+
+  bot.callbackQuery("guide", async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await ctx.reply("📚 آموزش اتصال به‌زودی در این قسمت قرار می‌گیرد.");
+  });
+
+  bot.command("help", async (ctx) => {
+    await ctx.reply("برای نمایش منوی اصلی دستور /start را ارسال کنید.");
+  });
 }
