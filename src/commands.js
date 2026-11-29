@@ -1,8 +1,8 @@
-
 import { InlineKeyboard } from "grammy";
 
 export function registerCommands(bot) {
 
+  // منوی اصلی نکسورا
   const mainMenu = new InlineKeyboard()
     .text("🛍 خرید اشتراک", "buy")
     .text("🔄 تمدید اشتراک", "renew")
@@ -13,12 +13,13 @@ export function registerCommands(bot) {
     .text("🎧 پشتیبانی", "support")
     .text("📚 آموزش اتصال", "guide");
 
+  // دستور شروع
   bot.command("start", async (ctx) => {
     await ctx.reply(
       `💜 به نکسورا وی‌پی‌ان خوش آمدید!
 
-⚡ خرید و مدیریت اشتراک
-📦 مشاهده پلن‌های موجود
+⚡ خرید آسان و سریع
+📦 مشاهده پلن‌های اشتراک
 🔄 تمدید سرویس
 🎧 پشتیبانی مشتریان
 
@@ -27,44 +28,62 @@ export function registerCommands(bot) {
     );
   });
 
+  // خرید اشتراک
   bot.callbackQuery("buy", async (ctx) => {
     await ctx.answerCallbackQuery();
     await ctx.reply(
-      "🛍 بخش خرید اشتراک\n\nبه‌زودی پلن‌های قابل خرید در این قسمت نمایش داده می‌شوند."
+      "🛍 بخش خرید اشتراک\n\nپلن‌های فروش به‌زودی اضافه می‌شوند."
     );
   });
 
+  // تمدید اشتراک
   bot.callbackQuery("renew", async (ctx) => {
     await ctx.answerCallbackQuery();
-    await ctx.reply("🔄 برای تمدید اشتراک، لطفاً با پشتیبانی تماس بگیرید.");
+    await ctx.reply(
+      "🔄 برای تمدید اشتراک، با پشتیبانی تماس بگیرید."
+    );
   });
 
+  // حساب کاربری
   bot.callbackQuery("account", async (ctx) => {
     await ctx.answerCallbackQuery();
     await ctx.reply(
-      `👤 حساب کاربری شما
+      `👤 حساب کاربری
 
 شناسه تلگرام: ${ctx.from.id}
 نام: ${ctx.from.first_name}`
     );
   });
 
+  // کیف پول
   bot.callbackQuery("wallet", async (ctx) => {
     await ctx.answerCallbackQuery();
-    await ctx.reply("💰 موجودی کیف پول: در حال حاضر قابل نمایش نیست.");
+    await ctx.reply(
+      "💰 کیف پول شما\n\nموجودی: صفر"
+    );
   });
 
+  // پشتیبانی
   bot.callbackQuery("support", async (ctx) => {
     await ctx.answerCallbackQuery();
-    await ctx.reply("🎧 برای دریافت پشتیبانی، پیام خود را ارسال کنید.");
+    await ctx.reply(
+      "🎧 پیام خود را برای پشتیبانی ارسال کنید."
+    );
   });
 
+  // آموزش اتصال
   bot.callbackQuery("guide", async (ctx) => {
     await ctx.answerCallbackQuery();
-    await ctx.reply("📚 آموزش اتصال به‌زودی در این قسمت قرار می‌گیرد.");
+    await ctx.reply(
+      "📚 آموزش اتصال به‌زودی در این قسمت قرار می‌گیرد."
+    );
   });
 
+  // راهنما
   bot.command("help", async (ctx) => {
-    await ctx.reply("برای نمایش منوی اصلی دستور /start را ارسال کنید.");
+    await ctx.reply(
+      "برای نمایش منوی اصلی، دستور /start را ارسال کنید."
+    );
   });
+
 }
