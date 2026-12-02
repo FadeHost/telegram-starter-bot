@@ -1,142 +1,496 @@
-// A Telegram bot you can deploy in one click and then make your own.
-//
-// Two ways to receive updates:
-//   polling (default): the bot asks Telegram for updates. Works everywhere,
-//     needs no web address, fine for almost every bot.
-//   webhook: Telegram pushes updates to https://<your app>/telegram. Set
-//     TELEGRAM_MODE=webhook and WEBHOOK_URL to the app's public address.
-//
-// Handlers live in src/commands.js. This file only wires things up.
 
-import http from "node:http"
-import { Bot, webhookCallback } from "grammy"
-import { registerCommands } from "./src/commands.js"
+import { Bot } from "grammy";
+import fs from "node:fs/promises";
 
-const token = process.env.TELEGRAM_BOT_TOKEN
-if (!token) {
-  console.error("TELEGRAM_BOT_TOKEN is missing. Open Telegram, talk to @BotFather, send /newbot, and set the token it gives you as an environment variable.")
-  process.exit(1)
+const TOKEN =
+  process.env.BOT_TOKEN ||
+  process.env.TELEGRAM_BOT_TOKEN ||
+  process.env.TOKEN;
+
+const GROUP_LINK = "https://t.me/LoveLife0010";
+const GROUP_NAME = "Love Life Chat";
+const DATA_FILE = "./love_life_data.json";
+
+if (!TOKEN) {
+  throw new Error("Bot token is missing. Set BOT_TOKEN in hosting variables.");
 }
 
-const mode = (process.env.TELEGRAM_MODE || "polling").trim().toLowerCase()
-const bot = new Bot(token)
+const bot = new Bot(TOKEN);
 
-registerCommands(bot)
+let data = {
+  points: {},
+  names: {},
+  warnings: {},
+  lastPoint: {}
+};
 
-bot.catch((err) => {
-  console.error("[bot] error while handling an update:", err.error ?? err)
-})
-
-function explain(err) {
-  const code = err?.error_code ?? err?.response?.error_code
-  if (code === 401) {
-    console.error("Telegram rejected the token (401 Unauthorized). Copy it again from @BotFather; a revoked token stops working at once.")
-  } else if (code === 404) {
-    console.error("Telegram answered 404: the token is not a bot token. It looks like 123456789:AAF... and comes from @BotFather.")
-  } else {
-    console.error("[bot] could not reach Telegram:", err?.message ?? err)
-  }
-}
-
-async function main() {
-  let me
+async function loadData() {
   try {
-    me = await bot.api.getMe()
-  } catch (err) {
-    explain(err)
-    process.exit(1)
+    const saved = await fs.readFile(DATA_FILE, "utf8");
+    data = { ...data, ...JSON.parse(saved) };
+  } catch {
+    await saveData();
   }
-  console.log(`[bot] logged in as @${me.username} (${mode} mode)`)
+}
 
-  if (mode === "webhook") {
-    const url = (process.env.WEBHOOK_URL || "").trim().replace(/\/$/, "")
-    if (!url.startsWith("https://")) {
-      console.error("WEBHOOK_URL is missing or not https. Set it to the app's public address, for example https://my-bot.fadehost.app")
-      process.exit(1)
-    }
-    const secret = (process.env.WEBHOOK_SECRET || "").trim() || undefined
-    const port = Number(process.env.PORT || 3000)
-    const handle = webhookCallback(bot, "http", { secretToken: secret })
+async function saveData() {
+  await fs.writeFile(DATA_FILE, JSON.stringify(data, null, 2));
+}
 
-    http
-      .createServer((req, res) => {
-        if (req.method === "POST" && req.url === "/telegram") return handle(req, res)
-        if (req.method === "GET" && req.url === "/") {
-          res.writeHead(200, { "content-type": "text/plain" })
-          return res.end(`@${me.username} is running`)
-        }
-        res.writeHead(404)
-        res.end()
-      })
-      .listen(port, () => console.log(`[bot] webhook server listening on port ${port}`))
+function key(chatId, userId) {
+  return `${chatId}:${userId}`;
+}
 
-    await bot.api.setWebhook(`${url}/telegram`, { secret_token: secret })
-    console.log(`[bot] webhook set to ${url}/telegram`)
-    return
+function userName(user) {
+  return [user.first_name, user.last_name]
+    .filter(Boolean)
+    .join(" ") || user.username || "عضو";
+}
+
+async function isAdmin(ctx, userId = ctx.from?.id) {
+  if (!userId || !ctx.chat || ctx.chat.type === "private") {
+    return false;
   }
 
-  // Polling: make sure no webhook is left over from an earlier webhook run.
-  await bot.api.deleteWebhook().catch(() => {})
+  try {
+    const member = await ctx.api.getChatMember(ctx.chat.id, userId);
+    return ["creator", "administrator"].includes(member.status);
+  } catch {
+    return false;
+  }
+}
 
-  // Telegram gives a bot's updates to one poller at a time. When the same
-  // token is already running somewhere else (your own computer, another
-  // host, a second copy of this app), Telegram answers 409 and this copy
-  // loses. It does not crash over that: it waits, asks again less and less
-  // often, and takes over by itself once the other copy has stopped.
-  let wait = 20
-  let waitingForOther = false
-  for (;;) {
-    const began = Date.now()
-    let settled
+async function requireAdmin(ctx) {
+  if (ctx.chat.type === "private") {
+    await ctx.reply("هذا الأمر مخصص لإدارة المجموعة.");
+    return false;
+  }
+
+  if (!(await isAdmin(ctx))) {
+    await ctx.reply("هذا الأمر خاص بمشرفي المجموعة فقط.");
+    return false;
+  }
+
+  return true;
+}
+
+function repliedUser(ctx) {
+  return ctx.message?.reply_to_message?.from;
+}
+
+async function requireReply(ctx) {
+  const user = repliedUser(ctx);
+
+  if (!user) {
+    await ctx.reply("يجب أن ترد على رسالة العضو المستهدف بهذا الأمر.");
+    return null;
+  }
+
+  if (user.is_bot) {
+    await ctx.reply("لا يمكن استخدام هذا الأمر على بوت.");
+    return null;
+  }
+
+  return user;
+}
+
+function getArgument(ctx) {
+  return (ctx.match || "").toString().trim();
+}
+
+// START
+bot.command("start", async (ctx) => {
+  await ctx.reply(
+    `أهلاً بك في ${GROUP_NAME}! ❤️\n\n` +
+    "مكان للدردشة والتعارف والصداقات.\n\n" +
+    "انضم إلى مجموعتنا:\n" +
+    GROUP_LINK +
+    "\n\nأرسل /help لمعرفة الأوامر."
+  );
+});
+
+// HELP
+bot.command("help", async (ctx) => {
+  await ctx.reply(
+    "❤️ أوامر Love Life Bot ❤️\n\n" +
+    "الأوامر العامة:\n" +
+    "/start - الترحيب\n" +
+    "/help - المساعدة\n" +
+    "/rules - قوانين المجموعة\n" +
+    "/ping - اختبار البوت\n" +
+    "/id - معرفة المعرفات\n" +
+    "/truth - سؤال صراحة\n" +
+    "/challenge - تحدي\n" +
+    "/event - فعالية عشوائية\n" +
+    "/points - نقاطك\n" +
+    "/top - ترتيب الأعضاء\n\n" +
+    "أوامر الإدارة:\n" +
+    "/announce - إعلان في المجموعة\n" +
+    "/warn - تحذير عضو بالرد على رسالته\n" +
+    "/warnings - معرفة تحذيرات عضو\n" +
+    "/resetwarnings - تصفير التحذيرات\n" +
+    "/mute - كتم عضو\n" +
+    "/unmute - فك الكتم\n" +
+    "/ban - حظر عضو\n" +
+    "/kick - طرد عضو\n\n" +
+    "❤️ استمتع بوقتك معنا!"
+  );
+});
+
+// RULES
+bot.command("rules", async (ctx) => {
+  await ctx.reply(
+    "📜 قوانين Love Life Chat\n\n" +
+    "1. الاحترام المتبادل بين الجميع.\n" +
+    "2. ممنوع السب والإهانة.\n" +
+    "3. ممنوع التحرش أو الإزعاج.\n" +
+    "4. ممنوع نشر الروابط دون إذن الإدارة.\n" +
+    "5. احترام خصوصية الأعضاء.\n" +
+    "6. ممنوع الإعلانات العشوائية.\n" +
+    "7. استمتع بالدردشة والتعارف بأدب.\n\n" +
+    "الإدارة تحتفظ بحق اتخاذ الإجراءات اللازمة."
+  );
+});
+
+// PING
+bot.command("ping", async (ctx) => {
+  await ctx.reply("❤️ Love Life Bot يعمل بنجاح!");
+});
+
+// ID
+bot.command("id", async (ctx) => {
+  await ctx.reply(
+    `Chat ID: ${ctx.chat.id}\n` +
+    `User ID: ${ctx.from.id}`
+  );
+});
+
+// TRUTH
+const truthQuestions = [
+  "ما أكثر شيء يجعلك سعيداً؟ ❤️",
+  "هل تؤمن بالحب من أول نظرة؟",
+  "ما أجمل ذكرى في حياتك؟",
+  "ما الصفة التي تحبها في الأشخاص؟",
+  "هل تفضل الحب أم الصداقة؟",
+  "ما الشيء الذي لا تستطيع مسامحته؟",
+  "هل سبق أن اشتقت لشخص ولم تخبره؟",
+  "ما حلمك الذي تريد تحقيقه؟",
+  "ما أكثر شيء يخيفك في العلاقات؟",
+  "هل تفضل الصراحة حتى لو كانت مؤلمة؟"
+];
+
+bot.command("truth", async (ctx) => {
+  const question =
+    truthQuestions[Math.floor(Math.random() * truthQuestions.length)];
+
+  await ctx.reply(`💭 سؤال صراحة:\n\n${question}`);
+});
+
+// CHALLENGE
+const challenges = [
+  "اكتب شيئاً جميلاً عن الشخص الذي تتحدث معه. ❤️",
+  "أرسل ثلاث إيموجيات تصف شخصيتك.",
+  "قل لنا ما هي أغنيتك المفضلة.",
+  "صف نفسك بثلاث كلمات.",
+  "اكتب رسالة إيجابية لجميع أعضاء المجموعة.",
+  "اذكر شيئاً تتمنى تحقيقه هذا العام.",
+  "اختر عضواً وقل له كلمة لطيفة.",
+  "ما أفضل نصيحة تلقيتها في حياتك؟"
+];
+
+bot.command("challenge", async (ctx) => {
+  const challenge =
+    challenges[Math.floor(Math.random() * challenges.length)];
+
+  await ctx.reply(`🔥 تحدي اليوم:\n\n${challenge}`);
+});
+
+// EVENT
+const events = [
+  "❤️ فعالية التعارف: عرفنا بنفسك في ثلاثة أسطر.",
+  "🎭 فعالية الأسئلة: كل عضو يطرح سؤالاً على المجموعة.",
+  "💬 فعالية الصراحة: شاركنا إجابة صادقة.",
+  "🎵 فعالية الموسيقى: شاركنا أغنيتك المفضلة.",
+  "🌟 فعالية الأصدقاء: اكتب كلمة جميلة لشخص هنا."
+];
+
+bot.command("event", async (ctx) => {
+  const event = events[Math.floor(Math.random() * events.length)];
+  await ctx.reply(`🎉 فعالية Love Life:\n\n${event}`);
+});
+
+// POINTS
+bot.command("points", async (ctx) => {
+  const id = key(ctx.chat.id, ctx.from.id);
+  const points = data.points[id] || 0;
+
+  await ctx.reply(
+    `⭐ نقاطك في المجموعة: ${points}\nواصل المشاركة لتحصل على المزيد!`
+  );
+});
+
+// TOP
+bot.command("top", async (ctx) => {
+  const prefix = `${ctx.chat.id}:`;
+
+  const ranking = Object.entries(data.points)
+    .filter(([id]) => id.startsWith(prefix))
+    .map(([id, points]) => ({
+      userId: id.slice(prefix.length),
+      points
+    }))
+    .sort((a, b) => b.points - a.points)
+    .slice(0, 10);
+
+  if (!ranking.length) {
+    await ctx.reply("لا توجد نقاط مسجلة بعد. ابدأ المشاركة! ❤️");
+    return;
+  }
+
+  let message = "🏆 أفضل أعضاء Love Life\n\n";
+
+  ranking.forEach((member, index) => {
+    const name = data.names[key(ctx.chat.id, member.userId)] || "عضو";
+    message += `${index + 1}. ${name} — ${member.points} نقطة\n`;
+  });
+
+  await ctx.reply(message);
+});
+
+// ANNOUNCE
+bot.command("announce", async (ctx) => {
+  if (!(await requireAdmin(ctx))) return;
+
+  const message = getArgument(ctx);
+
+  if (!message) {
+    await ctx.reply("اكتب الإعلان بعد الأمر /announce");
+    return;
+  }
+
+  await ctx.reply(`📢 إعلان من إدارة ${GROUP_NAME}\n\n${message}`);
+});
+
+// WARN
+bot.command("warn", async (ctx) => {
+  if (!(await requireAdmin(ctx))) return;
+
+  const user = await requireReply(ctx);
+  if (!user) return;
+
+  const id = key(ctx.chat.id, user.id);
+  data.warnings[id] = (data.warnings[id] || 0) + 1;
+  await saveData();
+
+  await ctx.reply(
+    `⚠️ تم تحذير ${userName(user)}.\n` +
+    `عدد التحذيرات: ${data.warnings[id]}`
+  );
+});
+
+// WARNINGS
+bot.command("warnings", async (ctx) => {
+  if (!(await requireAdmin(ctx))) return;
+
+  const user = await requireReply(ctx);
+  if (!user) return;
+
+  const count = data.warnings[key(ctx.chat.id, user.id)] || 0;
+
+  await ctx.reply(
+    `⚠️ تحذيرات ${userName(user)}: ${count}`
+  );
+});
+
+// RESET WARNINGS
+bot.command("resetwarnings", async (ctx) => {
+  if (!(await requireAdmin(ctx))) return;
+
+  const user = await requireReply(ctx);
+  if (!user) return;
+
+  data.warnings[key(ctx.chat.id, user.id)] = 0;
+  await saveData();
+
+  await ctx.reply(`تم تصفير تحذيرات ${userName(user)}.`);
+});
+
+// MUTE
+bot.command("mute", async (ctx) => {
+  if (!(await requireAdmin(ctx))) return;
+
+  const user = await requireReply(ctx);
+  if (!user) return;
+
+  const minutes = Math.min(
+    Math.max(parseInt(getArgument(ctx), 10) || 10, 1),
+    10080
+  );
+
+  try {
+    await ctx.api.restrictChatMember(ctx.chat.id, user.id, {
+      permissions: {
+        can_send_messages: false,
+        can_send_audios: false,
+        can_send_documents: false,
+        can_send_photos: false,
+        can_send_videos: false,
+        can_send_video_notes: false,
+        can_send_voice_notes: false,
+        can_send_polls: false,
+        can_send_other_messages: false,
+        can_add_web_page_previews: false
+      },
+      until_date: Math.floor(Date.now() / 1000) + minutes * 60
+    });
+
+    await ctx.reply(
+      `🔇 تم كتم ${userName(user)} لمدة ${minutes} دقيقة.`
+    );
+  } catch {
+    await ctx.reply("تعذر الكتم. تأكد أن البوت مشرف ولديه صلاحية تقييد الأعضاء.");
+  }
+});
+
+// UNMUTE
+bot.command("unmute", async (ctx) => {
+  if (!(await requireAdmin(ctx))) return;
+
+  const user = await requireReply(ctx);
+  if (!user) return;
+
+  try {
+    await ctx.api.restrictChatMember(ctx.chat.id, user.id, {
+      permissions: {
+        can_send_messages: true,
+        can_send_audios: true,
+        can_send_documents: true,
+        can_send_photos: true,
+        can_send_videos: true,
+        can_send_video_notes: true,
+        can_send_voice_notes: true,
+        can_send_polls: true,
+        can_send_other_messages: true,
+        can_add_web_page_previews: true
+      }
+    });
+
+    await ctx.reply(`🔊 تم فك كتم ${userName(user)}.`);
+  } catch {
+    await ctx.reply("تعذر فك الكتم. تحقق من صلاحيات البوت.");
+  }
+});
+
+// BAN
+bot.command("ban", async (ctx) => {
+  if (!(await requireAdmin(ctx))) return;
+
+  const user = await requireReply(ctx);
+  if (!user) return;
+
+  try {
+    await ctx.api.banChatMember(ctx.chat.id, user.id);
+    await ctx.reply(`🚫 تم حظر ${userName(user)}.`);
+  } catch {
+    await ctx.reply("تعذر الحظر. تحقق من صلاحيات البوت.");
+  }
+});
+
+// KICK
+bot.command("kick", async (ctx) => {
+  if (!(await requireAdmin(ctx))) return;
+
+  const user = await requireReply(ctx);
+  if (!user) return;
+
+  try {
+    await ctx.api.banChatMember(ctx.chat.id, user.id);
+    await ctx.api.unbanChatMember(ctx.chat.id, user.id);
+
+    await ctx.reply(`👋 تم طرد ${userName(user)} من المجموعة.`);
+  } catch {
+    await ctx.reply("تعذر الطرد. تحقق من صلاحيات البوت.");
+  }
+});
+
+// WELCOME NEW MEMBERS
+bot.on("message:new_chat_members", async (ctx) => {
+  for (const user of ctx.message.new_chat_members) {
+    if (user.is_bot) continue;
+
+    data.names[key(ctx.chat.id, user.id)] = userName(user);
+    await saveData();
+
+    await ctx.reply(
+      `🌹 أهلاً وسهلاً ${userName(user)}!\n\n` +
+      `نورت ${GROUP_NAME} ❤️\n` +
+      "نتمنى لك وقتاً جميلاً وصداقات رائعة.\n" +
+      "اقرأ القوانين باستخدام /rules"
+    );
+  }
+});
+
+// GROUP MESSAGES, ANTI-LINK AND POINTS
+bot.on("message:text", async (ctx) => {
+  if (ctx.chat.type === "private") return;
+
+  const text = ctx.message.text;
+  if (text.startsWith("/")) return;
+
+  const user = ctx.from;
+  if (!user || user.is_bot) return;
+
+  data.names[key(ctx.chat.id, user.id)] = userName(user);
+
+  const linkPattern =
+    /(https?:\/\/|www\.|t\.me\/|telegram\.me\/|telegram\.dog\/)/i;
+
+  if (linkPattern.test(text) && !(await isAdmin(ctx, user.id))) {
     try {
-      await bot.start({
-        onStart: () => {
-          if (!waitingForOther) {
-            console.log("[bot] polling for updates")
-            return
-          }
-          // The library reports a start before the first poll is answered,
-          // so only a poll that survives a while means the other copy is gone.
-          settled = setTimeout(() => {
-            waitingForOther = false
-            wait = 20
-            console.log("[bot] the other copy has stopped, this one is receiving updates now")
-          }, 45_000)
-        },
-      })
-      return
-    } catch (err) {
-      clearTimeout(settled)
-      const code = err?.error_code ?? err?.response?.error_code
-      if (code === 401 || code === 404) {
-        explain(err)
-        process.exit(1)
-      }
-      // It had been running fine for a while: this is a new episode.
-      if (Date.now() - began > 120_000) {
-        wait = 20
-        waitingForOther = false
-      }
-      if (code === 409) {
-        if (!waitingForOther) {
-          console.error("[bot] another copy of this bot is running with the same token, and Telegram allows one at a time. Stop the other copy and this one takes over by itself. Nothing else needs to change here.")
-          waitingForOther = true
-        }
-      } else {
-        console.error("[bot] polling stopped:", err?.message ?? err)
-      }
-      console.error(`[bot] trying again in ${wait} seconds`)
-      await new Promise((resolve) => setTimeout(resolve, wait * 1000))
-      wait = Math.min(wait * 2, 300)
+      await ctx.deleteMessage();
+      await ctx.reply("⚠️ نشر الروابط غير مسموح به في المجموعة.");
+    } catch {
+      console.log("Could not delete link message. Check bot permissions.");
     }
+    return;
   }
-}
 
-for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.once(signal, () => {
-    console.log(`[bot] ${signal}, stopping`)
-    bot.stop().finally(() => process.exit(0))
-  })
-}
+  const id = key(ctx.chat.id, user.id);
+  const now = Date.now();
+  const last = data.lastPoint[id] || 0;
 
-main()
+  if (now - last >= 60000) {
+    data.points[id] = (data.points[id] || 0) + 1;
+    data.lastPoint[id] = now;
+  }
+
+  await saveData();
+});
+
+// ERROR HANDLING
+bot.catch((error) => {
+  console.error("Bot error:", error);
+});
+
+// START BOT
+await loadData();
+
+await bot.api.setMyCommands([
+  { command: "start", description: "بدء البوت" },
+  { command: "help", description: "قائمة الأوامر" },
+  { command: "rules", description: "قوانين المجموعة" },
+  { command: "ping", description: "اختبار البوت" },
+  { command: "id", description: "معرفة المعرفات" },
+  { command: "truth", description: "سؤال صراحة" },
+  { command: "challenge", description: "تحدي" },
+  { command: "event", description: "فعالية" },
+  { command: "points", description: "نقاطك" },
+  { command: "top", description: "ترتيب الأعضاء" }
+]);
+
+console.log("Love Life Bot is running!");
+
+bot.start({
+  allowed_updates: ["message"]
+});
+    
