@@ -1,24 +1,46 @@
-// Your bot's behaviour. Add commands here; grammY's docs (grammy.dev) cover
-// keyboards, sessions, files, inline queries and everything else.
 
 import { InlineKeyboard } from "grammy"
 
 export function registerCommands(bot) {
+  const keyboard = new InlineKeyboard()
+    .text("M1", "m1")
+    .text("M5", "m5")
+    .row()
+    .text("EUR/USD", "eurusd")
+    .row()
+    .text("BTC", "btc")
+    .text("SOL", "sol")
+
   bot.command("start", (ctx) =>
-    ctx.reply(`Hi ${ctx.from?.first_name ?? "there"}. I am alive and hosted on FadeHost. Send /help to see what I can do.`, {
-      reply_markup: new InlineKeyboard().text("Ping me", "ping"),
-    }),
+    ctx.reply("PO SIGNAL BOT\nVaxt intervalını və aktivini seç:", {
+      reply_markup: keyboard,
+    })
   )
 
   bot.command("help", (ctx) =>
-    ctx.reply(["Commands:", "/start  say hello", "/help   this list", "/ping   check I am awake", "/id     show chat and user ids", "", "Send me any text and I echo it back."].join("\n")),
+    ctx.reply("Əsas menyu üçün /start yaz.")
   )
 
-  bot.command("ping", (ctx) => ctx.reply("pong"))
+  bot.command("ping", (ctx) => ctx.reply("Bot aktivdir!"))
 
-  bot.command("id", (ctx) => ctx.reply(`Chat id: ${ctx.chat.id}\nYour id: ${ctx.from?.id ?? "unknown"}`))
+  bot.callbackQuery(["m1", "m5"], async (ctx) => {
+    await ctx.answerCallbackQuery()
+    await ctx.reply(
+      `Seçilmiş interval: ${ctx.callbackQuery.data.toUpperCase()}`,
+      {
+        reply_markup: new InlineKeyboard()
+          .text("EUR/USD", "eurusd")
+          .row()
+          .text("BTC", "btc")
+          .text("SOL", "sol"),
+      }
+    )
+  })
 
-  bot.callbackQuery("ping", (ctx) => ctx.answerCallbackQuery({ text: "pong" }))
-
-  bot.on("message:text", (ctx) => ctx.reply(ctx.message.text))
+  bot.callbackQuery(["eurusd", "btc", "sol"], async (ctx) => {
+    await ctx.answerCallbackQuery()
+    await ctx.reply(
+      `Seçilmiş aktiv: ${ctx.callbackQuery.data.toUpperCase()}`
+    )
+  })
 }
