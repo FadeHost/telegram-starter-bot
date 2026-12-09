@@ -1,7 +1,8 @@
+
 {
-  "name": "fadehost-telegram-starter-bot",
-  "version": "1.0.0",
-  "description": "A Telegram bot starter: commands, an inline button, an echo, polling or webhook mode. Hosted by FadeHost.",
+  "name": "digital-acess-drive",
+  "version": "2.0.0",
+  "description": "Digital Acess - Drive Telegram Bot",
   "type": "module",
   "main": "index.js",
   "scripts": {
@@ -11,7 +12,10 @@
     "node": ">=20"
   },
   "dependencies": {
-    "grammy": "^1.30.0"
+    "grammy": "^1.30.0",
+    "googleapis": "^144.0.0",
+    "pg": "^8.13.1",
+    "dotenv": "^16.4.7"
   },
   "license": "MIT"
 }
