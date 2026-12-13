@@ -1,24 +1,49 @@
-// Your bot's behaviour. Add commands here; grammY's docs (grammy.dev) cover
-// keyboards, sessions, files, inline queries and everything else.
-
-import { InlineKeyboard } from "grammy"
+import { InlineKeyboard } from "grammy";
 
 export function registerCommands(bot) {
-  bot.command("start", (ctx) =>
-    ctx.reply(`Hi ${ctx.from?.first_name ?? "there"}. I am alive and hosted on FadeHost. Send /help to see what I can do.`, {
-      reply_markup: new InlineKeyboard().text("Ping me", "ping"),
-    }),
-  )
 
-  bot.command("help", (ctx) =>
-    ctx.reply(["Commands:", "/start  say hello", "/help   this list", "/ping   check I am awake", "/id     show chat and user ids", "", "Send me any text and I echo it back."].join("\n")),
-  )
+  bot.command("start", async (ctx) => {
+    await ctx.reply(
+      `Привіт, ${ctx.from?.first_name ?? "друже"}! Я Forex-аналітик.
 
-  bot.command("ping", (ctx) => ctx.reply("pong"))
+Я готовий аналізувати валютні пари EUR/USD та GBP/USD.
 
-  bot.command("id", (ctx) => ctx.reply(`Chat id: ${ctx.chat.id}\nYour id: ${ctx.from?.id ?? "unknown"}`))
+Натисни /help, щоб побачити команди.`,
+      {
+        reply_markup: new InlineKeyboard().text("Перевірити бота", "ping")
+      }
+    );
+  });
 
-  bot.callbackQuery("ping", (ctx) => ctx.answerCallbackQuery({ text: "pong" }))
+  bot.command("help", (ctx) => {
+    ctx.reply(
+      "Команди:\n" +
+      "/start — запуск бота\n" +
+      "/help — допомога\n" +
+      "/ping — перевірка роботи\n" +
+      "/id — показати ID\n" +
+      "/forex — Forex-аналіз (буде підключено наступним етапом)"
+    );
+  });
 
-  bot.on("message:text", (ctx) => ctx.reply(ctx.message.text))
+  bot.command("ping", (ctx) => ctx.reply("Бот працює! Pong!"));
+
+  bot.command("id", (ctx) => {
+    ctx.reply(
+      `Chat ID: ${ctx.chat.id}\nYour ID: ${ctx.from?.id ?? "unknown"}`
+    );
+  });
+
+  bot.command("forex", (ctx) => {
+    ctx.reply("Forex-модуль поки налаштовується.");
+  });
+
+  bot.callbackQuery("ping", async (ctx) => {
+    await ctx.answerCallbackQuery({ text: "Бот працює!" });
+  });
+
+  bot.on("message:text", (ctx) => {
+    ctx.reply(ctx.message.text);
+  });
+
 }
