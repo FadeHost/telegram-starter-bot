@@ -21,4 +21,15 @@ export function registerCommands(bot) {
   bot.callbackQuery("ping", (ctx) => ctx.answerCallbackQuery({ text: "pong" }))
 
   bot.on("message:text", (ctx) => ctx.reply(ctx.message.text))
+
+  bot.on(
+    ["message:photo", "message:video", "message:document", "message:animation"],
+    async (ctx) => {
+      await ctx.api.copyMessage(
+        ctx.chat.id,
+        ctx.chat.id,
+        ctx.msg.message_id
+      );
+    }
+  );
 }
