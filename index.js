@@ -1,142 +1,323 @@
-// A Telegram bot you can deploy in one click and then make your own.
-//
-// Two ways to receive updates:
-//   polling (default): the bot asks Telegram for updates. Works everywhere,
-//     needs no web address, fine for almost every bot.
-//   webhook: Telegram pushes updates to https://<your app>/telegram. Set
-//     TELEGRAM_MODE=webhook and WEBHOOK_URL to the app's public address.
-//
-// Handlers live in src/commands.js. This file only wires things up.
+const fs = require("fs");
+const path = require("path");
+const TelegramBot = require("node-telegram-bot-api");
 
-import http from "node:http"
-import { Bot, webhookCallback } from "grammy"
-import { registerCommands } from "./src/commands.js"
-
-const token = process.env.TELEGRAM_BOT_TOKEN
+const token = process.env.TELEGRAM_BOT_TOKEN || process.env.BOT_TOKEN;
 if (!token) {
-  console.error("TELEGRAM_BOT_TOKEN is missing. Open Telegram, talk to @BotFather, send /newbot, and set the token it gives you as an environment variable.")
-  process.exit(1)
+  console.error("Missing TELEGRAM_BOT_TOKEN");
+  process.exit(1);
 }
 
-const mode = (process.env.TELEGRAM_MODE || "polling").trim().toLowerCase()
-const bot = new Bot(token)
+// ကိုယ့် Telegram Numeric ID ကို ဒီထဲမှာ ထည့်ပါ (ဥပမာ - [123456789])
+const ADMIN_IDS = [5353353975];
 
-registerCommands(bot)
+const DATA_FILE = path.join(__dirname, "data.json");
 
-bot.catch((err) => {
-  console.error("[bot] error while handling an update:", err.error ?? err)
-})
+const CATEGORIES = [
+  "Music Video",
+  "Wedding Video",
+  "Commercial Video",
+  "Event Video",
+  "Documentary"
+];
 
-function explain(err) {
-  const code = err?.error_code ?? err?.response?.error_code
-  if (code === 401) {
-    console.error("Telegram rejected the token (401 Unauthorized). Copy it again from @BotFather; a revoked token stops working at once.")
-  } else if (code === 404) {
-    console.error("Telegram answered 404: the token is not a bot token. It looks like 123456789:AAF... and comes from @BotFather.")
-  } else {
-    console.error("[bot] could not reach Telegram:", err?.message ?? err)
+const defaultData = {
+  settings: {
+    about: "ကျွန်ုပ်တို့ Production House အကြောင်းကို Admin Panel မှ ပြင်ဆင်နိုင်ပါသည်။",
+    services: "Music Video, Wedding Video, Commercial Video, Event Video, Documentary ဝန်ဆောင်မှုများ။",
+    booking: "Booking တင်ရန် လိုအပ်သော အချက်အလက်များကို Admin Panel မှ ပြင်ဆင်နိုင်ပါသည်။",
+    faq: "မေးမြန်းလိုသည်များကို ဒီမှာ ရေးပို့နိုင်ပါသည်။",
+    contact: "ဆက်သွယ်ရန် ဖုန်းနံပါတ် / လိပ်စာကို Admin Panel မှ ပြင်ဆင်နိုင်ပါသည်။"
+  },
+  media: {
+    "Music Video": [],
+    "Wedding Video": [],
+    "Commercial Video": [],
+    "Event Video": [],
+    "Documentary": []
   }
-}
+};
 
-async function main() {
-  let me
+function loadData() {
   try {
-    me = await bot.api.getMe()
-  } catch (err) {
-    explain(err)
-    process.exit(1)
-  }
-  console.log(`[bot] logged in as @${me.username} (${mode} mode)`)
-
-  if (mode === "webhook") {
-    const url = (process.env.WEBHOOK_URL || "").trim().replace(/\/$/, "")
-    if (!url.startsWith("https://")) {
-      console.error("WEBHOOK_URL is missing or not https. Set it to the app's public address, for example https://my-bot.fadehost.app")
-      process.exit(1)
+    if (!fs.existsSync(DATA_FILE)) {
+      fs.writeFileSync(DATA_FILE, JSON.stringify(defaultData, null, 2));
+      return JSON.parse(JSON.stringify(defaultData));
     }
-    const secret = (process.env.WEBHOOK_SECRET || "").trim() || undefined
-    const port = Number(process.env.PORT || 3000)
-    const handle = webhookCallback(bot, "http", { secretToken: secret })
-
-    http
-      .createServer((req, res) => {
-        if (req.method === "POST" && req.url === "/telegram") return handle(req, res)
-        if (req.method === "GET" && req.url === "/") {
-          res.writeHead(200, { "content-type": "text/plain" })
-          return res.end(`@${me.username} is running`)
-        }
-        res.writeHead(404)
-        res.end()
-      })
-      .listen(port, () => console.log(`[bot] webhook server listening on port ${port}`))
-
-    await bot.api.setWebhook(`${url}/telegram`, { secret_token: secret })
-    console.log(`[bot] webhook set to ${url}/telegram`)
-    return
-  }
-
-  // Polling: make sure no webhook is left over from an earlier webhook run.
-  await bot.api.deleteWebhook().catch(() => {})
-
-  // Telegram gives a bot's updates to one poller at a time. When the same
-  // token is already running somewhere else (your own computer, another
-  // host, a second copy of this app), Telegram answers 409 and this copy
-  // loses. It does not crash over that: it waits, asks again less and less
-  // often, and takes over by itself once the other copy has stopped.
-  let wait = 20
-  let waitingForOther = false
-  for (;;) {
-    const began = Date.now()
-    let settled
-    try {
-      await bot.start({
-        onStart: () => {
-          if (!waitingForOther) {
-            console.log("[bot] polling for updates")
-            return
-          }
-          // The library reports a start before the first poll is answered,
-          // so only a poll that survives a while means the other copy is gone.
-          settled = setTimeout(() => {
-            waitingForOther = false
-            wait = 20
-            console.log("[bot] the other copy has stopped, this one is receiving updates now")
-          }, 45_000)
-        },
-      })
-      return
-    } catch (err) {
-      clearTimeout(settled)
-      const code = err?.error_code ?? err?.response?.error_code
-      if (code === 401 || code === 404) {
-        explain(err)
-        process.exit(1)
-      }
-      // It had been running fine for a while: this is a new episode.
-      if (Date.now() - began > 120_000) {
-        wait = 20
-        waitingForOther = false
-      }
-      if (code === 409) {
-        if (!waitingForOther) {
-          console.error("[bot] another copy of this bot is running with the same token, and Telegram allows one at a time. Stop the other copy and this one takes over by itself. Nothing else needs to change here.")
-          waitingForOther = true
-        }
-      } else {
-        console.error("[bot] polling stopped:", err?.message ?? err)
-      }
-      console.error(`[bot] trying again in ${wait} seconds`)
-      await new Promise((resolve) => setTimeout(resolve, wait * 1000))
-      wait = Math.min(wait * 2, 300)
-    }
+    const raw = JSON.parse(fs.readFileSync(DATA_FILE, "utf8"));
+    return {
+      settings: { ...defaultData.settings, ...(raw.settings || {}) },
+      media: { ...defaultData.media, ...(raw.media || {}) }
+    };
+  } catch (e) {
+    console.error("loadData error:", e);
+    return JSON.parse(JSON.stringify(defaultData));
   }
 }
 
-for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.once(signal, () => {
-    console.log(`[bot] ${signal}, stopping`)
-    bot.stop().finally(() => process.exit(0))
-  })
+function saveData(data) {
+  fs.writeFileSync(DATA_FILE, JSON.stringify(data, null, 2));
 }
 
-main()
+let db = loadData();
+const adminState = new Map(); // userId -> { mode, category, settingKey }
+
+const bot = new TelegramBot(token, { polling: true });
+
+function isAdmin(userId) {
+  return ADMIN_IDS.includes(userId);
+}
+
+const mainMenuKeyboard = {
+  reply_markup: {
+    keyboard: [
+      [
+        { text: "🏢 ကျွန်ုပ်တို့အကြောင်း:" },
+        { text: "🎬 Video Gallery" }
+      ],
+      [
+        { text: "🎥 ဝန်ဆောင်မှုများ" },
+        { text: "📅 Booking လုပ်ရန်" }
+      ],
+      [
+        { text: "💬 မေးမြန်းရန်" },
+        { text: "📞 ဆက်သွယ်ရန်" }
+      ]
+    ],
+    resize_keyboard: true
+  }
+};
+
+function getCategoryInlineKeyboard() {
+  const rows = CATEGORIES.map((cat) => [
+    { text: cat, callback_data: `cat:${cat}` }
+  ]);
+  rows.push([{ text: "အားလုံး", callback_data: "cat:ALL" }]);
+  return {
+    reply_markup: {
+      inline_keyboard: rows
+    }
+  };
+}
+
+function getAdminMenuKeyboard() {
+  return {
+    reply_markup: {
+      inline_keyboard: [
+        [{ text: "➕ Video / Photo ထည့်ရန်", callback_data: "adm:add_media" }],
+        [{ text: "✏️ Menu စာသားများ (Settings) ပြင်ရန်", callback_data: "adm:settings" }],
+        [{ text: "📊 Media စာရင်းကြည့်ရန်", callback_data: "adm:list_media" }],
+        [{ text: "❌ Cancel Mode", callback_data: "adm:cancel" }]
+      ]
+    }
+  };
+}
+
+function getAdminCategoryKeyboard(prefix) {
+  return {
+    reply_markup: {
+      inline_keyboard: CATEGORIES.map((cat) => [
+        { text: cat, callback_data: `${prefix}:${cat}` }
+      ])
+    }
+  };
+}
+
+function getSettingsEditKeyboard() {
+  return {
+    reply_markup: {
+      inline_keyboard: [
+        [{ text: "🏢 ကျွန်ုပ်တို့အကြောင်း:", callback_data: "set:about" }],
+        [{ text: "🎥 ဝန်ဆောင်မှုများ", callback_data: "set:services" }],
+        [{ text: "📅 Booking လုပ်ရန်", callback_data: "set:booking" }],
+        [{ text: "💬 မေးမြန်းရန်", callback_data: "set:faq" }],
+        [{ text: "📞 ဆက်သွယ်ရန်", callback_data: "set:contact" }]
+      ]
+    }
+  };
+}
+
+async function sendMediaList(chatId, category) {
+  db = loadData();
+  const targetCats = category === "ALL" ? CATEGORIES : [category];
+  let foundCount = 0;
+
+  for (const cat of targetCats) {
+    const items = db.media[cat] || [];
+    for (const item of items) {
+      foundCount++;
+      const caption = `📁 *${cat}*\n${item.caption || ""}`.trim();
+      if (item.type === "video") {
+        await bot.sendVideo(chatId, item.fileId, { caption, parse_mode: "Markdown" });
+      } else if (item.type === "photo") {
+        await bot.sendPhoto(chatId, item.fileId, { caption, parse_mode: "Markdown" });
+      }
+    }
+  }
+
+  if (foundCount === 0) {
+    await bot.sendMessage(chatId, "ဒီအမျိုးအစားအတွက် Video မတင်ရသေးပါ။");
+  }
+}
+
+bot.onText(/\/start/, (msg) => {
+  adminState.delete(msg.from.id);
+  bot.sendMessage(
+    msg.chat.id,
+    "မင်္ဂလာပါ။ အောက်ပါ Menu မှတစ်ဆင့် ရွေးချယ်နိုင်ပါသည်။",
+    mainMenuKeyboard
+  );
+});
+
+bot.onText(/\/admin/, (msg) => {
+  if (!isAdmin(msg.from.id)) {
+    return bot.sendMessage(msg.chat.id, "Admin အသုံးပြုခွင့် မရှိပါ။");
+  }
+  adminState.delete(msg.from.id);
+  bot.sendMessage(msg.chat.id, "🛠 *Admin Control Panel*", {
+    parse_mode: "Markdown",
+    ...getAdminMenuKeyboard()
+  });
+});
+
+bot.on("callback_query", async (query) => {
+  const chatId = query.message.chat.id;
+  const userId = query.from.id;
+  const data = query.data || "";
+
+  await bot.answerCallbackQuery(query.id);
+
+  if (data.startsWith("cat:")) {
+    const selectedCat = data.slice(4);
+    await sendMediaList(chatId, selectedCat);
+    return;
+  }
+
+  if (!isAdmin(userId)) return;
+
+  if (data === "adm:cancel") {
+    adminState.delete(userId);
+    return bot.sendMessage(chatId, "လုပ်ဆောင်ချက်ကို ပယ်ဖျက်လိုက်ပါပြီ။");
+  }
+
+  if (data === "adm:add_media") {
+    return bot.sendMessage(
+      chatId,
+      "ဘယ် Category ထဲ Video / Photo ထည့်မလဲ ရွေးပါ —",
+      getAdminCategoryKeyboard("addcat")
+    );
+  }
+
+  if (data.startsWith("addcat:")) {
+    const category = data.slice(7);
+    adminState.set(userId, { mode: "WAITING_MEDIA", category });
+    return bot.sendMessage(
+      chatId,
+      `*${category}* ထဲ ထည့်လိုသော *Video* သို့မဟုတ် *Photo* ကို ယခု ပို့ပေးပါ (Caption ထည့်လိုပါက တွဲပို့နိုင်ပါသည်)။`,
+      { parse_mode: "Markdown" }
+    );
+  }
+
+  if (data === "adm:settings") {
+    return bot.sendMessage(
+      chatId,
+      "ဘယ် Menu စာသား (Setting) ကို ပြင်ချင်လဲ ရွေးပါ —",
+      getSettingsEditKeyboard()
+    );
+  }
+
+  if (data.startsWith("set:")) {
+    const settingKey = data.slice(4);
+    adminState.set(userId, { mode: "WAITING_SETTING", settingKey });
+    const currentVal = db.settings[settingKey] || "";
+    return bot.sendMessage(
+      chatId,
+      `လက်ရှိ စာသား —\n${currentVal}\n\nစာသားအသစ်ကို ရိုက်ပို့ပေးပါ —`
+    );
+  }
+
+  if (data === "adm:list_media") {
+    db = loadData();
+    const summary = CATEGORIES.map(
+      (cat) => `• *${cat}:* ${(db.media[cat] || []).length} ခု`
+    ).join("\n");
+    return bot.sendMessage(chatId, `📊 *ထည့်သွင်းထားသော Media စာရင်း*\n\n${summary}`, {
+      parse_mode: "Markdown"
+    });
+  }
+});
+
+bot.on("message", async (msg) => {
+  const chatId = msg.chat.id;
+  const userId = msg.from.id;
+  const text = msg.text;
+
+  // Admin state handling first
+  const state = adminState.get(userId);
+  if (state && isAdmin(userId)) {
+    if (state.mode === "WAITING_MEDIA") {
+      let mediaType = null;
+      let fileId = null;
+
+      if (msg.video) {
+        mediaType = "video";
+        fileId = msg.video.file_id;
+      } else if (msg.photo && msg.photo.length > 0) {
+        mediaType = "photo";
+        fileId = msg.photo[msg.photo.length - 1].file_id;
+      }
+
+      if (!mediaType || !fileId) {
+        return bot.sendMessage(chatId, "ကျေးဇူးပြု၍ Video သို့မဟုတ် Photo ဖိုင်ကို ပို့ပေးပါ။");
+      }
+
+      db = loadData();
+      if (!db.media[state.category]) db.media[state.category] = [];
+      db.media[state.category].push({
+        type: mediaType,
+        fileId,
+        caption: msg.caption || ""
+      });
+      saveData(db);
+      adminState.delete(userId);
+
+      return bot.sendMessage(
+        chatId,
+        `✅ *${state.category}* ထဲသို့ ${mediaType === "video" ? "Video" : "Photo"} ထည့်သွင်းပြီးပါပြီ။`,
+        { parse_mode: "Markdown" }
+      );
+    }
+
+    if (state.mode === "WAITING_SETTING" && text && !text.startsWith("/")) {
+      db = loadData();
+      db.settings[state.settingKey] = text;
+      saveData(db);
+      adminState.delete(userId);
+
+      return bot.sendMessage(chatId, "✅ Menu စာသား (Setting) ကို ပြင်ဆင်ပြီးပါပြီ။");
+    }
+  }
+
+  if (!text || text.startsWith("/")) return;
+
+  db = loadData();
+
+  if (text === "🏢 ကျွန်ုပ်တို့အကြောင်း:") {
+    return bot.sendMessage(chatId, db.settings.about);
+  }
+  if (text === "🎬 Video Gallery") {
+    return bot.sendMessage(chatId, "အမျိုးအစားရွေးချယ်ပါ။", getCategoryInlineKeyboard());
+  }
+  if (text === "🎥 ဝန်ဆောင်မှုများ") {
+    return bot.sendMessage(chatId, db.settings.services);
+  }
+  if (text === "📅 Booking လုပ်ရန်") {
+    return bot.sendMessage(chatId, db.settings.booking);
+  }
+  if (text === "💬 မေးမြန်းရန်") {
+    return bot.sendMessage(chatId, db.settings.faq);
+  }
+  if (text === "📞 ဆက်သွယ်ရန်") {
+    return bot.sendMessage(chatId, db.settings.contact);
+  }
+});
