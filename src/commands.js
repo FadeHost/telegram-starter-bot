@@ -1,7 +1,4 @@
-// Your bot's behaviour. Add commands here; grammY's docs (grammy.dev) cover
-// keyboards, sessions, files, inline queries and everything else.
-
-import { InlineKeyboard } from "grammy"
+import { InlineKeyboard, InputFile } from "grammy"
 
 export function registerCommands(bot) {
   bot.command("start", (ctx) =>
@@ -11,14 +8,34 @@ export function registerCommands(bot) {
   )
 
   bot.command("help", (ctx) =>
-    ctx.reply(["Commands:", "/start  say hello", "/help   this list", "/ping   check I am awake", "/id     show chat and user ids", "", "Send me any text and I echo it back."].join("\n")),
+    ctx.reply(["Commands:", "/start  say hello", "/help   this list", "/ping   check I am awake", "/id     show chat and user ids"].join("\n")),
   )
 
   bot.command("ping", (ctx) => ctx.reply("pong"))
 
-  bot.command("id", (ctx) => ctx.reply(`Chat id: ${ctx.chat.id}\nYour id: ${ctx.from?.id ?? "unknown"}`))
+  bot.command("id", (ctx) =>
+    ctx.reply(`Chat id: ${ctx.chat.id}\nYour id: ${ctx.from?.id ?? "unknown"}`)
+  )
 
   bot.callbackQuery("ping", (ctx) => ctx.answerCallbackQuery({ text: "pong" }))
 
   bot.on("message:text", (ctx) => ctx.reply(ctx.message.text))
+
+  const mensagem = "🔥 CC FULL: QUEM TIVER INTERESSADO CHAME OS ADMS NO PRIVADO 🔥"
+
+  setInterval(async () => {
+    try {
+      const foto = new InputFile("./b57e0f8a-ed8b-40c6-94a1-0a4b8b7e9311.png")
+
+      await bot.api.sendPhoto(
+        process.env.TELEGRAM_GROUP_ID,
+        foto,
+        { caption: mensagem }
+      )
+
+      console.log("Foto enviada com sucesso!")
+    } catch (error) {
+      console.error("Erro ao enviar foto:", error)
+    }
+  }, 10 * 60 * 1000)
 }
