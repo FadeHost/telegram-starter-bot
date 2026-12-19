@@ -1,24 +1,29 @@
-// Your bot's behaviour. Add commands here; grammY's docs (grammy.dev) cover
-// keyboards, sessions, files, inline queries and everything else.
-
 import { InlineKeyboard } from "grammy"
 
 export function registerCommands(bot) {
-  bot.command("start", (ctx) =>
-    ctx.reply(`Hi ${ctx.from?.first_name ?? "there"}. I am alive and hosted on FadeHost. Send /help to see what I can do.`, {
-      reply_markup: new InlineKeyboard().text("Ping me", "ping"),
-    }),
-  )
+  const menu = new InlineKeyboard()
+    .text("Купить видео", "buy").row()
+    .text("Мои покупки", "purchases").row()
+    .text("Поддержка", "support")
 
-  bot.command("help", (ctx) =>
-    ctx.reply(["Commands:", "/start  say hello", "/help   this list", "/ping   check I am awake", "/id     show chat and user ids", "", "Send me any text and I echo it back."].join("\n")),
-  )
+  bot.command("start", async (ctx) => {
+    await ctx.reply("Добро пожаловать в магазин!\n\nВыберите действие:", {
+      reply_markup: menu
+    })
+  })
 
-  bot.command("ping", (ctx) => ctx.reply("pong"))
+  bot.callbackQuery("buy", async (ctx) => {
+    await ctx.answerCallbackQuery()
+    await ctx.reply("Здесь будет список доступных видео.")
+  })
 
-  bot.command("id", (ctx) => ctx.reply(`Chat id: ${ctx.chat.id}\nYour id: ${ctx.from?.id ?? "unknown"}`))
+  bot.callbackQuery("purchases", async (ctx) => {
+    await ctx.answerCallbackQuery()
+    await ctx.reply("Здесь будут ваши покупки.")
+  })
 
-  bot.callbackQuery("ping", (ctx) => ctx.answerCallbackQuery({ text: "pong" }))
-
-  bot.on("message:text", (ctx) => ctx.reply(ctx.message.text))
+  bot.callbackQuery("support", async (ctx) => {
+    await ctx.answerCallbackQuery()
+    await ctx.reply("По вопросам работы бота обратитесь к администратору.")
+  })
 }
