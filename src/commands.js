@@ -1,24 +1,45 @@
-// Your bot's behaviour. Add commands here; grammY's docs (grammy.dev) cover
-// keyboards, sessions, files, inline queries and everything else.
-
-import { InlineKeyboard } from "grammy"
+import { Keyboard } from "grammy";
 
 export function registerCommands(bot) {
-  bot.command("start", (ctx) =>
-    ctx.reply(`Hi ${ctx.from?.first_name ?? "there"}. I am alive and hosted on FadeHost. Send /help to see what I can do.`, {
-      reply_markup: new InlineKeyboard().text("Ping me", "ping"),
-    }),
-  )
+  const menu = new Keyboard()
+    .text("🔐 حماية الحسابات")
+    .text("🎙️ تعديل الصوت")
+    .row()
+    .text("📨 النشر في الخاص")
+    .text("🔗 ربط حسابي")
+    .row()
+    .text("📖 كيفية استخدام البوت")
+    .text("🎭 تقليد شخصية")
+    .resized();
 
-  bot.command("help", (ctx) =>
-    ctx.reply(["Commands:", "/start  say hello", "/help   this list", "/ping   check I am awake", "/id     show chat and user ids", "", "Send me any text and I echo it back."].join("\n")),
-  )
+  bot.command("start", async (ctx) => {
+    await ctx.reply(
+      "💜 أهلاً بك في DAHAR BOT\n\nاختر الخدمة التي تريدها:",
+      { reply_markup: menu }
+    );
+  });
 
-  bot.command("ping", (ctx) => ctx.reply("pong"))
+  bot.hears("🔐 حماية الحسابات", (ctx) =>
+    ctx.reply("🔐 إرشادات حماية حسابك.")
+  );
 
-  bot.command("id", (ctx) => ctx.reply(`Chat id: ${ctx.chat.id}\nYour id: ${ctx.from?.id ?? "unknown"}`))
+  bot.hears("🎙️ تعديل الصوت", (ctx) =>
+    ctx.reply("🎙️ خدمة تعديل الصوت قيد التطوير.")
+  );
 
-  bot.callbackQuery("ping", (ctx) => ctx.answerCallbackQuery({ text: "pong" }))
+  bot.hears("📨 النشر في الخاص", (ctx) =>
+    ctx.reply("📨 النشر للمحادثات التي اخترتها ووافقت على استقبال رسائلك.")
+  );
 
-  bot.on("message:text", (ctx) => ctx.reply(ctx.message.text))
+  bot.hears("🔗 ربط حسابي", (ctx) =>
+    ctx.reply("🔗 الربط الآمن للحساب قيد التطوير.")
+  );
+
+  bot.hears("📖 كيفية استخدام البوت", (ctx) =>
+    ctx.reply("📖 اختر الخدمة من القائمة الرئيسية.")
+  );
+
+  bot.hears("🎭 تقليد شخصية", (ctx) =>
+    ctx.reply("🎭 اختر شخصية خيالية لنحاكي أسلوبها.")
+  );
 }
