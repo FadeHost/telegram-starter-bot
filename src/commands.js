@@ -15,7 +15,13 @@ export function registerCommands(bot) {
   )
 
   bot.command("ping", (ctx) => ctx.reply("pong"))
-
+bot.command("testbooking", async (ctx) => {
+  await bot.api.sendMessage(
+    "-1003488138479",
+    "📝 Тестовое бронирование\nСтатус: проверка"
+  )
+  await ctx.reply("Бронирование отправлено!")
+})
   bot.command("id", (ctx) => ctx.reply(`Chat id: ${ctx.chat.id}\nYour id: ${ctx.from?.id ?? "unknown"}`))
 
   bot.callbackQuery("ping", (ctx) => ctx.answerCallbackQuery({ text: "pong" }))
