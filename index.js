@@ -1,142 +1,209 @@
-// A Telegram bot you can deploy in one click and then make your own.
-//
-// Two ways to receive updates:
-//   polling (default): the bot asks Telegram for updates. Works everywhere,
-//     needs no web address, fine for almost every bot.
-//   webhook: Telegram pushes updates to https://<your app>/telegram. Set
-//     TELEGRAM_MODE=webhook and WEBHOOK_URL to the app's public address.
-//
-// Handlers live in src/commands.js. This file only wires things up.
 
-import http from "node:http"
-import { Bot, webhookCallback } from "grammy"
-import { registerCommands } from "./src/commands.js"
+const https = require("https");
+const fs = require("fs");
 
-const token = process.env.TELEGRAM_BOT_TOKEN
-if (!token) {
-  console.error("TELEGRAM_BOT_TOKEN is missing. Open Telegram, talk to @BotFather, send /newbot, and set the token it gives you as an environment variable.")
-  process.exit(1)
+const TOKEN = process.env.BOT_TOKEN;
+const ADMIN = "aradar1234";
+const SHOP = "Telegram Plus";
+const CARD = process.env.CARD_NUMBER || "شماره کارت هنوز ثبت نشده";
+
+if (!TOKEN) {
+  console.error("BOT_TOKEN تنظیم نشده است!");
+  process.exit(1);
 }
 
-const mode = (process.env.TELEGRAM_MODE || "polling").trim().toLowerCase()
-const bot = new Bot(token)
+const products = [
+  {id:"stars",name:"⭐ استارز تلگرام",items:["۵۰ استارز","۱۰۰ استارز","۲۵۰ استارز","۵۰۰ استارز"]},
+  {id:"premium",name:"💎 تلگرام پرمیوم",items:["۳ ماهه","۶ ماهه","۱۲ ماهه"]},
+  {id:"members",name:"👥 عضو کانال و گروه",items:["۱۰۰ عضو واقعی","۵۰۰ عضو واقعی","۱۰۰۰ عضو واقعی"]},
+  {id:"gifts",name:"🎁 گیفت تلگرام",items:["گیفت تلگرام"]},
+  {id:"vpn",name:"🔐 کانفیگ VPN",items:["یک ماهه","سه ماهه"]}
+];
 
-registerCommands(bot)
+let orders = [];
+let carts = {};
 
-bot.catch((err) => {
-  console.error("[bot] error while handling an update:", err.error ?? err)
-})
-
-function explain(err) {
-  const code = err?.error_code ?? err?.response?.error_code
-  if (code === 401) {
-    console.error("Telegram rejected the token (401 Unauthorized). Copy it again from @BotFather; a revoked token stops working at once.")
-  } else if (code === 404) {
-    console.error("Telegram answered 404: the token is not a bot token. It looks like 123456789:AAF... and comes from @BotFather.")
-  } else {
-    console.error("[bot] could not reach Telegram:", err?.message ?? err)
-  }
+function request(method, data) {
+  return new Promise((resolve,reject)=>{
+    const body = JSON.stringify(data);
+    const req = https.request({
+      hostname:"api.telegram.org",
+      path:`/bot${TOKEN}/${method}`,
+      method:"POST",
+      headers:{"Content-Type":"application/json","Content-Length":Buffer.byteLength(body)}
+    },res=>{
+      let result="";
+      res.on("data",d=>result+=d);
+      res.on("end",()=>{
+        try {
+          const parsed=JSON.parse(result);
+          if(parsed.ok) resolve(parsed.result);
+          else reject(new Error(parsed.description));
+        } catch(e){reject(e);}
+      });
+    });
+    req.on("error",reject);
+    req.write(body);
+    req.end();
+  });
 }
 
-async function main() {
-  let me
-  try {
-    me = await bot.api.getMe()
-  } catch (err) {
-    explain(err)
-    process.exit(1)
-  }
-  console.log(`[bot] logged in as @${me.username} (${mode} mode)`)
+function send(id,text,keyboard) {
+  return request("sendMessage",{
+    chat_id:id,
+    text,
+    ...(keyboard?{reply_markup:{inline_keyboard:keyboard}}:{})
+  });
+}
 
-  if (mode === "webhook") {
-    const url = (process.env.WEBHOOK_URL || "").trim().replace(/\/$/, "")
-    if (!url.startsWith("https://")) {
-      console.error("WEBHOOK_URL is missing or not https. Set it to the app's public address, for example https://my-bot.fadehost.app")
-      process.exit(1)
+function home() {
+  return [
+    [{text:"🛍 مشاهده محصولات",callback_data:"products"}],
+    [{text:"🧺 سبد خرید",callback_data:"cart"}],
+    [{text:"📦 سفارش‌های من",callback_data:"orders"}],
+    [{text:"☎️ پشتیبانی",url:"https://t.me/aradar1234"}]
+  ];
+}
+
+function findProduct(id) {
+  for(const p of products) {
+    for(const item of p.items) {
+      if(id===p.id+"_"+p.items.indexOf(item)) return {name:p.name+" - "+item};
     }
-    const secret = (process.env.WEBHOOK_SECRET || "").trim() || undefined
-    const port = Number(process.env.PORT || 3000)
-    const handle = webhookCallback(bot, "http", { secretToken: secret })
+  }
+  return null;
+}
 
-    http
-      .createServer((req, res) => {
-        if (req.method === "POST" && req.url === "/telegram") return handle(req, res)
-        if (req.method === "GET" && req.url === "/") {
-          res.writeHead(200, { "content-type": "text/plain" })
-          return res.end(`@${me.username} is running`)
-        }
-        res.writeHead(404)
-        res.end()
-      })
-      .listen(port, () => console.log(`[bot] webhook server listening on port ${port}`))
+async function message(msg) {
+  const id=msg.chat.id;
+  const user=msg.from;
+  const text=msg.text||"";
 
-    await bot.api.setWebhook(`${url}/telegram`, { secret_token: secret })
-    console.log(`[bot] webhook set to ${url}/telegram`)
-    return
+  if(user.username?.toLowerCase()===ADMIN.toLowerCase()) {
+    process.env.ADMIN_CHAT_ID=String(id);
   }
 
-  // Polling: make sure no webhook is left over from an earlier webhook run.
-  await bot.api.deleteWebhook().catch(() => {})
+  if(text==="/start") {
+    return send(id,`به ${SHOP} خوش آمدید! 🚀`,home());
+  }
 
-  // Telegram gives a bot's updates to one poller at a time. When the same
-  // token is already running somewhere else (your own computer, another
-  // host, a second copy of this app), Telegram answers 409 and this copy
-  // loses. It does not crash over that: it waits, asks again less and less
-  // often, and takes over by itself once the other copy has stopped.
-  let wait = 20
-  let waitingForOther = false
-  for (;;) {
-    const began = Date.now()
-    let settled
+  if(text==="/admin" && user.username?.toLowerCase()===ADMIN.toLowerCase()) {
+    return send(id,"پنل مدیریت فروشگاه",[
+      [{text:"📊 تعداد سفارش‌ها",callback_data:"stats"}],
+      [{text:"📦 سفارش‌ها",callback_data:"orders"}]
+    ]);
+  }
+
+  if(msg.photo && carts[id]?.waitingReceipt) {
+    const order=carts[id].waitingReceipt;
+    orders.push(order);
+    delete carts[id].waitingReceipt;
+    await send(id,"رسید شما دریافت شد. پس از بررسی مدیر اطلاع می‌دهیم.");
+    const adminId=process.env.ADMIN_CHAT_ID;
+    if(adminId) {
+      await request("sendPhoto",{
+        chat_id:adminId,
+        photo:msg.photo[msg.photo.length-1].file_id,
+        caption:`رسید سفارش ${order.id}\nمشتری: ${user.username||user.id}`,
+        reply_markup:{inline_keyboard:[
+          [{text:"تأیید پرداخت",callback_data:"approve_"+order.id},
+           {text:"رد رسید",callback_data:"reject_"+order.id}]
+        ]}
+      });
+    }
+  }
+}
+
+async function callback(q) {
+  const id=q.message.chat.id;
+  const data=q.data;
+  const user=q.from;
+  await request("answerCallbackQuery",{callback_query_id:q.id});
+
+  if(data==="products") {
+    return send(id,"یک دسته‌بندی انتخاب کن:",products.map(p=>[
+      {text:p.name,callback_data:"cat_"+p.id}
+    ]));
+  }
+
+  if(data.startsWith("cat_")) {
+    const p=products.find(x=>x.id===data.slice(4));
+    if(!p) return;
+    return send(id,p.name,p.items.map((item,i)=>[
+      {text:item,callback_data:`add_${p.id}_${i}`}
+    ]));
+  }
+
+  if(data.startsWith("add_")) {
+    const parts=data.split("_");
+    const p=products.find(x=>x.id===parts[1]);
+    const item=p.items[Number(parts[2])];
+    carts[id]??=[];
+    carts[id].push(p.name+" - "+item);
+    return send(id,"به سبد خرید اضافه شد ✅",[
+      [{text:"مشاهده سبد خرید",callback_data:"cart"}],
+      [{text:"ادامه خرید",callback_data:"products"}]
+    ]);
+  }
+
+  if(data==="cart") {
+    const cart=carts[id]||[];
+    return send(id,cart.length?cart.map((x,i)=>(i+1)+". "+x).join("\n"):"سبد خرید خالی است.",[
+      [{text:"ثبت سفارش",callback_data:"checkout"}]
+    ]);
+  }
+
+  if(data==="checkout") {
+    const cart=carts[id]||[];
+    if(!cart.length) return send(id,"سبد خرید خالی است.");
+    const order={id:Date.now(),user:id,items:cart};
+    carts[id].waitingReceipt=order;
+    return send(id,`سفارش ثبت شد.\n\nشماره کارت:\n${CARD}\n\nپس از پرداخت عکس رسید را ارسال کن.`);
+  }
+
+  if(data==="orders") {
+    const mine=orders.filter(o=>o.user===id);
+    return send(id,mine.length?`تعداد سفارش‌ها: ${mine.length}`:"سفارشی ثبت نشده است.");
+  }
+
+  if(data==="stats" && user.username?.toLowerCase()===ADMIN.toLowerCase()) {
+    return send(id,"تعداد سفارش‌های ثبت‌شده: "+orders.length);
+  }
+
+  if(data.startsWith("approve_") && user.username?.toLowerCase()===ADMIN.toLowerCase()) {
+    const oid=Number(data.split("_")[1]);
+    const order=orders.find(o=>o.id===oid);
+    if(order) await send(order.user,"پرداخت شما تأیید شد ✅");
+    return send(id,"پرداخت تأیید شد.");
+  }
+
+  if(data.startsWith("reject_") && user.username?.toLowerCase()===ADMIN.toLowerCase()) {
+    const oid=Number(data.split("_")[1]);
+    const order=orders.find(o=>o.id===oid);
+    if(order) await send(order.user,"رسید پرداخت تأیید نشد.");
+    return send(id,"رسید رد شد.");
+  }
+}
+
+async function run() {
+  let offset=0;
+  console.log("Telegram Plus started");
+  while(true) {
     try {
-      await bot.start({
-        onStart: () => {
-          if (!waitingForOther) {
-            console.log("[bot] polling for updates")
-            return
-          }
-          // The library reports a start before the first poll is answered,
-          // so only a poll that survives a while means the other copy is gone.
-          settled = setTimeout(() => {
-            waitingForOther = false
-            wait = 20
-            console.log("[bot] the other copy has stopped, this one is receiving updates now")
-          }, 45_000)
-        },
-      })
-      return
-    } catch (err) {
-      clearTimeout(settled)
-      const code = err?.error_code ?? err?.response?.error_code
-      if (code === 401 || code === 404) {
-        explain(err)
-        process.exit(1)
+      const updates=await request("getUpdates",{
+        offset,timeout:50,
+        allowed_updates:["message","callback_query"]
+      });
+      for(const u of updates) {
+        offset=u.update_id+1;
+        if(u.message) await message(u.message);
+        if(u.callback_query) await callback(u.callback_query);
       }
-      // It had been running fine for a while: this is a new episode.
-      if (Date.now() - began > 120_000) {
-        wait = 20
-        waitingForOther = false
-      }
-      if (code === 409) {
-        if (!waitingForOther) {
-          console.error("[bot] another copy of this bot is running with the same token, and Telegram allows one at a time. Stop the other copy and this one takes over by itself. Nothing else needs to change here.")
-          waitingForOther = true
-        }
-      } else {
-        console.error("[bot] polling stopped:", err?.message ?? err)
-      }
-      console.error(`[bot] trying again in ${wait} seconds`)
-      await new Promise((resolve) => setTimeout(resolve, wait * 1000))
-      wait = Math.min(wait * 2, 300)
+    } catch(e) {
+      console.error(e.message);
+      await new Promise(r=>setTimeout(r,4000));
     }
   }
 }
 
-for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.once(signal, () => {
-    console.log(`[bot] ${signal}, stopping`)
-    bot.stop().finally(() => process.exit(0))
-  })
-}
-
-main()
+run();
