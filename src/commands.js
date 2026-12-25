@@ -1,24 +1,51 @@
-// Your bot's behaviour. Add commands here; grammY's docs (grammy.dev) cover
-// keyboards, sessions, files, inline queries and everything else.
+
 
 import { InlineKeyboard } from "grammy"
 
 export function registerCommands(bot) {
   bot.command("start", (ctx) =>
-    ctx.reply(`Hi ${ctx.from?.first_name ?? "there"}. I am alive and hosted on FadeHost. Send /help to see what I can do.`, {
-      reply_markup: new InlineKeyboard().text("Ping me", "ping"),
-    }),
+    ctx.reply("سلام! لینک یوتیوب رو بفرست تا کیفیت دانلود رو انتخاب کنی.")
   )
 
   bot.command("help", (ctx) =>
-    ctx.reply(["Commands:", "/start  say hello", "/help   this list", "/ping   check I am awake", "/id     show chat and user ids", "", "Send me any text and I echo it back."].join("\n")),
+    ctx.reply("لینک یوتیوب رو ارسال کن تا کیفیت رو انتخاب کنی.")
   )
 
   bot.command("ping", (ctx) => ctx.reply("pong"))
 
-  bot.command("id", (ctx) => ctx.reply(`Chat id: ${ctx.chat.id}\nYour id: ${ctx.from?.id ?? "unknown"}`))
+  bot.command("id", (ctx) =>
+    ctx.reply(`Chat id: ${ctx.chat.id}\nYour id: ${ctx.from?.id ?? "unknown"}`)
+  )
 
-  bot.callbackQuery("ping", (ctx) => ctx.answerCallbackQuery({ text: "pong" }))
+  bot.callbackQuery("quality_480", (ctx) => {
+    ctx.answerCallbackQuery()
+    ctx.reply("کیفیت 480p انتخاب شد. مرحله دانلود هنوز وصل نشده.")
+  })
 
-  bot.on("message:text", (ctx) => ctx.reply(ctx.message.text))
+  bot.callbackQuery("quality_720", (ctx) => {
+    ctx.answerCallbackQuery()
+    ctx.reply("کیفیت 720p انتخاب شد. مرحله دانلود هنوز وصل نشده.")
+  })
+
+  bot.callbackQuery("quality_1080", (ctx) => {
+    ctx.answerCallbackQuery()
+    ctx.reply("کیفیت 1080p انتخاب شد. مرحله دانلود هنوز وصل نشده.")
+  })
+
+  bot.on("message:text", (ctx) => {
+    const text = ctx.message.text
+
+    if (text.includes("youtube.com") || text.includes("youtu.be")) {
+      const keyboard = new InlineKeyboard()
+        .text("480p", "quality_480")
+        .text("720p", "quality_720")
+        .text("1080p", "quality_1080")
+
+      return ctx.reply("کیفیت مورد نظر رو انتخاب کن:", {
+        reply_markup: keyboard,
+      })
+    }
+
+    return ctx.reply("لینک یوتیوب رو بفرست.")
+  })
 }
