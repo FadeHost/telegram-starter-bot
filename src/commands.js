@@ -1,24 +1,71 @@
-// Your bot's behaviour. Add commands here; grammY's docs (grammy.dev) cover
-// keyboards, sessions, files, inline queries and everything else.
-
-import { InlineKeyboard } from "grammy"
+// Youconst conversations = new Map();
 
 export function registerCommands(bot) {
-  bot.command("start", (ctx) =>
-    ctx.reply(`Hi ${ctx.from?.first_name ?? "there"}. I am alive and hosted on FadeHost. Send /help to see what I can do.`, {
-      reply_markup: new InlineKeyboard().text("Ping me", "ping"),
-    }),
-  )
+  bot.command("start", (ctx) => {
+    ctx.reply("مرحباً! أنا مساعدك الذكي 🤖 اسألني أي سؤال.");
+  });
 
-  bot.command("help", (ctx) =>
-    ctx.reply(["Commands:", "/start  say hello", "/help   this list", "/ping   check I am awake", "/id     show chat and user ids", "", "Send me any text and I echo it back."].join("\n")),
-  )
+  bot.command("help", (ctx) => {
+    ctx.reply("أرسل لي أي سؤال وسأحاول الإجابة عنه.");
+  });
 
-  bot.command("ping", (ctx) => ctx.reply("pong"))
+  bot.on("message:text", async (ctx) => {
+    const message = ctx.message.text;
 
-  bot.command("id", (ctx) => ctx.reply(`Chat id: ${ctx.chat.id}\nYour id: ${ctx.from?.id ?? "unknown"}`))
+    if (message.startsWith("/")) return;
 
-  bot.callbackQuery("ping", (ctx) => ctx.answerCallbackQuery({ text: "pong" }))
+    await ctx.replyWithChatAction("typing");
 
-  bot.on("message:text", (ctx) => ctx.reply(ctx.message.text))
-}
+    try {
+      const id = ctx.from.id;
+      const history = conversations.get(id) || [];
+
+      history.push({
+        role: "user",
+        content: message
+      });
+
+      const response = await fetch(
+        "https://api.openai.com/v1/chat/completions",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${process.env.OPENAI_API_KEY}`
+          },
+          body: JSON.stringify({
+            model: "gpt-4o-mini",
+            messages: [
+              {
+                role: "system",
+                content: "أنت مساعد ذكي مثل ChatGPT. أجب باللغة التي يستخدمها المستخدم."
+              },
+              ...history.slice(-10)
+            ]
+          })
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error?.message || "API error");
+      }
+
+      const answer = data.choices[0].message.content;
+
+      history.push({
+        role: "assistant",
+        content: answer
+      });
+
+      conversations.set(id, history.slice(-10));
+
+      await ctx.reply(answer);
+
+    } catch (error) {
+      console.error(error);
+      await ctx.reply("حدث خطأ، حاول مرة أخرى لاحقاً.");
+    }
+  });
+}r 
