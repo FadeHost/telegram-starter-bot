@@ -1,142 +1,196 @@
-// A Telegram bot you can deploy in one click and then make your own.
-//
-// Two ways to receive updates:
-//   polling (default): the bot asks Telegram for updates. Works everywhere,
-//     needs no web address, fine for almost every bot.
-//   webhook: Telegram pushes updates to https://<your app>/telegram. Set
-//     TELEGRAM_MODE=webhook and WEBHOOK_URL to the app's public address.
-//
-// Handlers live in src/commands.js. This file only wires things up.
-
-import http from "node:http"
-import { Bot, webhookCallback } from "grammy"
-import { registerCommands } from "./src/commands.js"
-
-const token = process.env.TELEGRAM_BOT_TOKEN
-if (!token) {
-  console.error("TELEGRAM_BOT_TOKEN is missing. Open Telegram, talk to @BotFather, send /newbot, and set the token it gives you as an environment variable.")
-  process.exit(1)
-}
-
-const mode = (process.env.TELEGRAM_MODE || "polling").trim().toLowerCase()
-const bot = new Bot(token)
-
-registerCommands(bot)
-
-bot.catch((err) => {
-  console.error("[bot] error while handling an update:", err.error ?? err)
-})
-
-function explain(err) {
-  const code = err?.error_code ?? err?.response?.error_code
-  if (code === 401) {
-    console.error("Telegram rejected the token (401 Unauthorized). Copy it again from @BotFather; a revoked token stops working at once.")
-  } else if (code === 404) {
-    console.error("Telegram answered 404: the token is not a bot token. It looks like 123456789:AAF... and comes from @BotFather.")
-  } else {
-    console.error("[bot] could not reach Telegram:", err?.message ?? err)
-  }
-}
-
-async function main() {
-  let me
-  try {
-    me = await bot.api.getMe()
-  } catch (err) {
-    explain(err)
-    process.exit(1)
-  }
-  console.log(`[bot] logged in as @${me.username} (${mode} mode)`)
-
-  if (mode === "webhook") {
-    const url = (process.env.WEBHOOK_URL || "").trim().replace(/\/$/, "")
-    if (!url.startsWith("https://")) {
-      console.error("WEBHOOK_URL is missing or not https. Set it to the app's public address, for example https://my-bot.fadehost.app")
-      process.exit(1)
-    }
-    const secret = (process.env.WEBHOOK_SECRET || "").trim() || undefined
-    const port = Number(process.env.PORT || 3000)
-    const handle = webhookCallback(bot, "http", { secretToken: secret })
-
-    http
-      .createServer((req, res) => {
-        if (req.method === "POST" && req.url === "/telegram") return handle(req, res)
-        if (req.method === "GET" && req.url === "/") {
-          res.writeHead(200, { "content-type": "text/plain" })
-          return res.end(`@${me.username} is running`)
-        }
-        res.writeHead(404)
-        res.end()
-      })
-      .listen(port, () => console.log(`[bot] webhook server listening on port ${port}`))
-
-    await bot.api.setWebhook(`${url}/telegram`, { secret_token: secret })
-    console.log(`[bot] webhook set to ${url}/telegram`)
-    return
-  }
-
-  // Polling: make sure no webhook is left over from an earlier webhook run.
-  await bot.api.deleteWebhook().catch(() => {})
-
-  // Telegram gives a bot's updates to one poller at a time. When the same
-  // token is already running somewhere else (your own computer, another
-  // host, a second copy of this app), Telegram answers 409 and this copy
-  // loses. It does not crash over that: it waits, asks again less and less
-  // often, and takes over by itself once the other copy has stopped.
-  let wait = 20
-  let waitingForOther = false
-  for (;;) {
-    const began = Date.now()
-    let settled
-    try {
-      await bot.start({
-        onStart: () => {
-          if (!waitingForOther) {
-            console.log("[bot] polling for updates")
-            return
-          }
-          // The library reports a start before the first poll is answered,
-          // so only a poll that survives a while means the other copy is gone.
-          settled = setTimeout(() => {
-            waitingForOther = false
-            wait = 20
-            console.log("[bot] the other copy has stopped, this one is receiving updates now")
-          }, 45_000)
-        },
-      })
-      return
-    } catch (err) {
-      clearTimeout(settled)
-      const code = err?.error_code ?? err?.response?.error_code
-      if (code === 401 || code === 404) {
-        explain(err)
-        process.exit(1)
-      }
-      // It had been running fine for a while: this is a new episode.
-      if (Date.now() - began > 120_000) {
-        wait = 20
-        waitingForOther = false
-      }
-      if (code === 409) {
-        if (!waitingForOther) {
-          console.error("[bot] another copy of this bot is running with the same token, and Telegram allows one at a time. Stop the other copy and this one takes over by itself. Nothing else needs to change here.")
-          waitingForOther = true
-        }
-      } else {
-        console.error("[bot] polling stopped:", err?.message ?? err)
-      }
-      console.error(`[bot] trying again in ${wait} seconds`)
-      await new Promise((resolve) => setTimeout(resolve, wait * 1000))
-      wait = Math.min(wait * 2, 300)
-    }
-  }
-}
-
-for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.once(signal, () => {
-    console.log(`[bot] ${signal}, stopping`)
-    bot.stop().finally(() => process.exit(0))
-  })
-}
-
-main()
+const TOKEN = process.env.BOT_TOKEN || "ВСТАВТЕ_ТОКЕН"; 
+const OWNER_ID = 0; // сюди число з команди /myid 
+const SLOTS = ["09:00", "11:00", "13:00", "15:00", "17:00"]; 
+const DAYS_AHEAD = 30; 
+const FILE = "bookings.json"; 
+const SERVICES = { 
+"1": ["Манікюр без покриття", 300], 
+"2": ["Манікюр на свої нігті з укріпленням", 550], 
+"3": ["Корекція", 650], 
+"4": ["Нарощення до третьої довжини", 750], 
+}; 
+const API = "https://api.telegram.org/bot" + TOKEN + "/"; 
+let fs; 
+async function api(method, p) { 
+try { 
+const r = await fetch(API + method, { 
+method: "POST", 
+headers: { "Content-Type": "application/json" }, 
+body: JSON.stringify(p), 
+}); 
+return await r.json(); 
+} catch (e) { 
+console.log("error", e.message); 
+return {}; 
+} 
+} 
+function load() { 
+try { return JSON.parse(fs.readFileSync(FILE, "utf8")); } catch (e) { 
+return []; } 
+} 
+function save(d) { fs.writeFileSync(FILE, JSON.stringify(d)); } 
+function now() { 
+return new Date(new Date().toLocaleString("en-US", { timeZone: 
+1 / 5
+"Europe/Kyiv" })); 
+} 
+function pad(n) { return String(n).padStart(2, "0"); } 
+function iso(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" 
++ pad(d.getDate()); } 
+function freeSlots(date) { 
+const busy = load().filter(b => b.date === date).map(b => b.time); 
+return SLOTS.filter(s => !busy.includes(s) && new Date(date + "T" + s + 
+":00") > now()); 
+} 
+function send(chat, text, buttons) { 
+const p = { chat_id: chat, text }; 
+if (buttons) p.reply_markup = { inline_keyboard: buttons }; 
+return api("sendMessage", p); 
+} 
+function edit(chat, mid, text, buttons) { 
+const p = { chat_id: chat, message_id: mid, text }; 
+if (buttons) p.reply_markup = { inline_keyboard: buttons }; 
+return api("editMessageText", p); 
+} 
+function servicesMenu() { 
+return Object.entries(SERVICES).map(([k, [name, price]]) => 
+[{ text: name + ", " + price + " грн", callback_data: "s:" + k }]); 
+} 
+function datesMenu(sid, page) { 
+const days = []; 
+for (let i = 0; i < DAYS_AHEAD; i++) { 
+const d = now(); 
+d.setDate(d.getDate() + i); 
+days.push(d); 
+} 
+const chunk = days.slice(page * 8, page * 8 + 8); 
+const rows = []; 
+let row = []; 
+for (const d of chunk) { 
+row.push({ text: pad(d.getDate()) + "." + pad(d.getMonth() + 1), 
+callback_data: "d:" + sid + ":" + iso(d) }); 
+if (row.length === 4) { rows.push(row); row = []; } 
+} 
+if (row.length) rows.push(row); 
+const nav = []; 
+if (page > 0) nav.push({ text: "← раніше", callback_data: "p:" + sid + ":" 
+2 / 5
++ (page - 1) }); 
+if ((page + 1) * 8 < days.length) nav.push({ text: "пізніше →", 
+callback_data: "p:" + sid + ":" + (page + 1) }); 
+if (nav.length) rows.push(nav); 
+rows.push([{ text: "Назад до послуг", callback_data: "home" }]); 
+return rows; 
+} 
+async function onMessage(m) { 
+const chat = m.chat.id; 
+const text = m.text || ""; 
+if (text.startsWith("/myid")) { 
+await send(chat, "Ваш номер: " + chat); 
+} else if (text.startsWith("/list") && chat === OWNER_ID) { 
+const today = iso(now()); 
+const items = load().filter(b => b.date >= today) 
+.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)); 
+if (!items.length) await send(chat, "Записів поки немає."); 
+for (const b of items) { 
+await send(chat, b.date + " " + b.time + ", " + b.name + ", " + 
+b.service, 
+[[{ text: "Скасувати", callback_data: "x:" + b.id }]]); 
+} 
+} else { 
+await send(chat, "Вітаю! Оберіть послугу:", servicesMenu()); 
+} 
+} 
+async function onButton(q) { 
+const chat = q.message.chat.id; 
+const mid = q.message.message_id; 
+await api("answerCallbackQuery", { callback_query_id: q.id }); 
+const parts = q.data.split(":"); 
+const kind = parts[0]; 
+if (kind === "home") { 
+await edit(chat, mid, "Оберіть послугу:", servicesMenu()); 
+} else if (kind === "s") { 
+await edit(chat, mid, "Оберіть дату:", datesMenu(parts[1], 0)); 
+} else if (kind === "p") { 
+await edit(chat, mid, "Оберіть дату:", datesMenu(parts[1], 
+Number(parts[2]))); 
+} else if (kind === "d") { 
+const sid = parts[1], date = parts[2]; 
+const slots = freeSlots(date); 
+if (!slots.length) { 
+await edit(chat, mid, "На цей день вільних місць немає. Оберіть іншу 
+3 / 5
+дату:", datesMenu(sid, 0)); 
+return; 
+} 
+const rows = slots.map(s => [{ text: s, callback_data: "t:" + sid + ":" + 
+date + ":" + s.replace(":", "") }]); 
+rows.push([{ text: "Назад", callback_data: "s:" + sid }]); 
+await edit(chat, mid, "Вільний час на " + date + ":", rows); 
+} else if (kind === "t") { 
+const sid = parts[1], date = parts[2], t = parts[3]; 
+const slot = t.slice(0, 2) + ":" + t.slice(2); 
+if (!freeSlots(date).includes(slot)) { 
+await edit(chat, mid, "Цей час щойно зайняли. Оберіть інший:", 
+datesMenu(sid, 0)); 
+return; 
+} 
+const [name, price] = SERVICES[sid]; 
+const u = q.from; 
+let full = ((u.first_name || "") + " " + (u.last_name || "")).trim(); 
+if (u.username) full += " @" + u.username; 
+const all = load(); 
+const bid = Date.now(); 
+all.push({ id: bid, user: chat, name: full, service: name, date, time: 
+slot }); 
+save(all); 
+await edit(chat, mid, "Ви записані: " + name + ", " + date + " о " + slot 
++ ". До зустрічі!"); 
+if (OWNER_ID) { 
+await send(OWNER_ID, 
+"Новий запис: " + full + "\n" + name + ", " + price + " грн\n" + date 
++ " о " + slot, 
+[[{ text: "Скасувати", callback_data: "x:" + bid }]]); 
+} 
+} else if (kind === "x" && chat === OWNER_ID) { 
+const all = load(); 
+const found = all.find(b => String(b.id) === parts[1]); 
+save(all.filter(b => String(b.id) !== parts[1])); 
+await edit(chat, mid, "Запис скасовано."); 
+if (found) { 
+await send(found.user, "Ваш запис на " + found.date + " о " + 
+found.time + 
+" скасовано. Напишіть /start, щоб обрати інший час."); 
+} 
+} 
+} 
+4 / 5
+const reminded = new Set(); 
+async function reminders() { 
+for (const b of load()) { 
+const left = new Date(b.date + "T" + b.time + ":00") - now(); 
+if (left > 0 && left <= 24 * 3600 * 1000 && !reminded.has(b.id)) { 
+reminded.add(b.id); 
+await send(b.user, "Нагадування: завтра о " + b.time + " у вас запис (" 
++ b.service + ")."); 
+} 
+} 
+} 
+async function main() { 
+fs = (await import("node:fs")).default; 
+let offset = 0; 
+console.log("bot started"); 
+while (true) { 
+const r = await api("getUpdates", { offset, timeout: 50 }); 
+for (const u of r.result || []) { 
+offset = u.update_id + 1; 
+try { 
+if (u.message) await onMessage(u.message); 
+else if (u.callback_query) await onButton(u.callback_query); 
+} catch (e) { console.log("error", e.message); } 
+} 
+await reminders(); 
+if (!r.ok) await new Promise(res => setTimeout(res, 3000)); 
+} 
+} 
+main();
