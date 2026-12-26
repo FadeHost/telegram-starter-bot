@@ -1,24 +1,39 @@
-// Your bot's behaviour. Add commands here; grammY's docs (grammy.dev) cover
-// keyboards, sessions, files, inline queries and everything else.
-
 import { InlineKeyboard } from "grammy"
 
+const OWNER_ID = 914919197
+
 export function registerCommands(bot) {
+  // Only the owner can use this bot.
+  bot.use(async (ctx, next) => {
+    if (ctx.from?.id !== OWNER_ID) return
+    await next()
+  })
+
   bot.command("start", (ctx) =>
-    ctx.reply(`Hi ${ctx.from?.first_name ?? "there"}. I am alive and hosted on FadeHost. Send /help to see what I can do.`, {
+    ctx.reply("Welcome to Kia Media Downloader!", {
       reply_markup: new InlineKeyboard().text("Ping me", "ping"),
     }),
   )
 
   bot.command("help", (ctx) =>
-    ctx.reply(["Commands:", "/start  say hello", "/help   this list", "/ping   check I am awake", "/id     show chat and user ids", "", "Send me any text and I echo it back."].join("\n")),
+    ctx.reply(
+      [
+        "Kia Media Downloader",
+        "/start - Start",
+        "/help - Help",
+        "/ping - Check bot",
+        "/id - Show your ID",
+      ].join("\n"),
+    ),
   )
 
   bot.command("ping", (ctx) => ctx.reply("pong"))
 
-  bot.command("id", (ctx) => ctx.reply(`Chat id: ${ctx.chat.id}\nYour id: ${ctx.from?.id ?? "unknown"}`))
+  bot.command("id", (ctx) =>
+    ctx.reply(`Your ID: ${ctx.from.id}`),
+  )
 
-  bot.callbackQuery("ping", (ctx) => ctx.answerCallbackQuery({ text: "pong" }))
-
-  bot.on("message:text", (ctx) => ctx.reply(ctx.message.text))
+  bot.callbackQuery("ping", (ctx) =>
+    ctx.answerCallbackQuery({ text: "pong" }),
+  )
 }
