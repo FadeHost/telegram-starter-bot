@@ -1,24 +1,41 @@
-// Your bot's behaviour. Add commands here; grammY's docs (grammy.dev) cover
-// keyboards, sessions, files, inline queries and everything else.
-
-import { InlineKeyboard } from "grammy"
+import { InputFile } from "grammy"
+import youtubedl from "youtube-dl-exec"
+import fs from "node:fs"
+import path from "node:path"
 
 export function registerCommands(bot) {
   bot.command("start", (ctx) =>
-    ctx.reply(`Hi ${ctx.from?.first_name ?? "there"}. I am alive and hosted on FadeHost. Send /help to see what I can do.`, {
-      reply_markup: new InlineKeyboard().text("Ping me", "ping"),
-    }),
+    ctx.reply("سلام! لینک یوتیوب رو بفرست تا ویدیو رو دانلود کنم.")
   )
 
   bot.command("help", (ctx) =>
-    ctx.reply(["Commands:", "/start  say hello", "/help   this list", "/ping   check I am awake", "/id     show chat and user ids", "", "Send me any text and I echo it back."].join("\n")),
+    ctx.reply("لینک ویدیوی یوتیوب رو ارسال کن.")
   )
 
-  bot.command("ping", (ctx) => ctx.reply("pong"))
+  bot.on("message:text", async (ctx) => {
+    const url = ctx.message.text.trim()
 
-  bot.command("id", (ctx) => ctx.reply(`Chat id: ${ctx.chat.id}\nYour id: ${ctx.from?.id ?? "unknown"}`))
+    if (!/^https?:\/\/(www\.)?(youtube\.com|youtu\.be)\//i.test(url)) {
+      return ctx.reply("لطفاً لینک معتبر یوتیوب بفرست.")
+    }
 
-  bot.callbackQuery("ping", (ctx) => ctx.answerCallbackQuery({ text: "pong" }))
+    const file = path.join("/tmp", `kia-${ctx.from.id}-${Date.now()}.mp4`)
 
-  bot.on("message:text", (ctx) => ctx.reply(ctx.message.text))
+    await ctx.reply("در حال دانلود ویدیو، لطفاً صبر کن...")
+
+    try {
+      await youtubedl(url, {
+        output: file,
+        format: "best[ext=mp4]/best",
+        noPlaylist: true,
+      })
+
+      await ctx.replyWithVideo(new InputFile(file))
+    } catch (error) {
+      console.error(error)
+      await ctx.reply("دانلود ناموفق بود. لطفاً لینک دیگری امتحان کن.")
+    } finally {
+      if (fs.existsSync(file)) fs.unlinkSync(file)
+    }
+  })
 }
