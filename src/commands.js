@@ -1,24 +1,49 @@
-// Your bot's behaviour. Add commands here; grammY's docs (grammy.dev) cover
-// keyboards, sessions, files, inline queries and everything else.
+import { InlineKeyboard } from "grammy";
+import { randomBytes } from "node:crypto";
 
-import { InlineKeyboard } from "grammy"
+const sessions = new Map();
 
 export function registerCommands(bot) {
-  bot.command("start", (ctx) =>
-    ctx.reply(`Hi ${ctx.from?.first_name ?? "there"}. I am alive and hosted on FadeHost. Send /help to see what I can do.`, {
-      reply_markup: new InlineKeyboard().text("Ping me", "ping"),
-    }),
-  )
 
-  bot.command("help", (ctx) =>
-    ctx.reply(["Commands:", "/start  say hello", "/help   this list", "/ping   check I am awake", "/id     show chat and user ids", "", "Send me any text and I echo it back."].join("\n")),
-  )
+  bot.command("start", async (ctx) => {
+    const token = randomBytes(24).toString("hex");
 
-  bot.command("ping", (ctx) => ctx.reply("pong"))
+    sessions.set(token, {
+      userId: ctx.from.id,
+      createdAt: Date.now()
+    });
 
-  bot.command("id", (ctx) => ctx.reply(`Chat id: ${ctx.chat.id}\nYour id: ${ctx.from?.id ?? "unknown"}`))
+    const siteUrl = process.env.SITE_URL;
 
-  bot.callbackQuery("ping", (ctx) => ctx.answerCallbackQuery({ text: "pong" }))
+    if (!siteUrl) {
+      return ctx.reply("⚠️ إعداد SITE_URL غير موجود.");
+    }
 
-  bot.on("message:text", (ctx) => ctx.reply(ctx.message.text))
+    const link = `${siteUrl}/camera/${token}`;
+
+    const keyboard = new InlineKeyboard()
+      .url("📷 فتح صفحة الكاميرا", link);
+
+    await ctx.reply(
+      "📸 أهلاً بك في تاج كاميرا\n\n" +
+      "يمكنك إنشاء رابط خاص ومشاركته مع صديقك.\n\n" +
+      "سيُطلب منه السماح باستخدام الكاميرا والموافقة على التصوير قبل التقاط أي صورة.\n\n" +
+      "🔗 رابطك الخاص:\n" + link,
+      { reply_markup: keyboard }
+    );
+  });
+
+  bot.command("help", async (ctx) => {
+    await ctx.reply(
+      "📋 أوامر تاج كاميرا\n\n" +
+      "/start - إنشاء رابط خاص\n" +
+      "/help - المساعدة\n" +
+      "/id - عرض معرف حسابك"
+    );
+  });
+
+  bot.command("id", async (ctx) => {
+    await ctx.reply(`🆔 معرف حسابك:\n${ctx.from.id}`);
+  });
+
 }
