@@ -1,24 +1,31 @@
-// Your bot's behaviour. Add commands here; grammY's docs (grammy.dev) cover
-// keyboards, sessions, files, inline queries and everything else.
+import { InlineKeyboard } from "grammy";
+import crypto from "node:crypto";
 
-import { InlineKeyboard } from "grammy"
+const sessions = new Map();
 
 export function registerCommands(bot) {
-  bot.command("start", (ctx) =>
-    ctx.reply(`Hi ${ctx.from?.first_name ?? "there"}. I am alive and hosted on FadeHost. Send /help to see what I can do.`, {
-      reply_markup: new InlineKeyboard().text("Ping me", "ping"),
-    }),
-  )
+  bot.command("start", async (ctx) => {
+    const token = crypto.randomBytes(24).toString("hex");
+    sessions.set(token, ctx.from.id);
+
+    const site = process.env.SITE_URL;
+
+    if (!site) {
+      return ctx.reply("إعداد رابط الموقع SITE_URL غير موجود.");
+    }
+
+    const link = `${site}/camera/${token}`;
+
+    await ctx.reply(
+      "رابطك الخاص جاهز:\n\n" +
+      link +
+      "\n\nلن تُلتقط أو تُرسل أي صورة إلا بعد موافقة صاحب الكاميرا."
+    );
+  });
 
   bot.command("help", (ctx) =>
-    ctx.reply(["Commands:", "/start  say hello", "/help   this list", "/ping   check I am awake", "/id     show chat and user ids", "", "Send me any text and I echo it back."].join("\n")),
-  )
-
-  bot.command("ping", (ctx) => ctx.reply("pong"))
-
-  bot.command("id", (ctx) => ctx.reply(`Chat id: ${ctx.chat.id}\nYour id: ${ctx.from?.id ?? "unknown"}`))
-
-  bot.callbackQuery("ping", (ctx) => ctx.answerCallbackQuery({ text: "pong" }))
-
-  bot.on("message:text", (ctx) => ctx.reply(ctx.message.text))
+    ctx.reply("أرسل /start لإنشاء رابطك الخاص.")
+  );
 }
+
+export { sessions };
