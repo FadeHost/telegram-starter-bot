@@ -1,24 +1,56 @@
-// Your bot's behaviour. Add commands here; grammY's docs (grammy.dev) cover
-// keyboards, sessions, files, inline queries and everything else.
 
-import { InlineKeyboard } from "grammy"
+import { InlineKeyboard } from "grammy";
 
 export function registerCommands(bot) {
-  bot.command("start", (ctx) =>
-    ctx.reply(`Hi ${ctx.from?.first_name ?? "there"}. I am alive and hosted on FadeHost. Send /help to see what I can do.`, {
-      reply_markup: new InlineKeyboard().text("Ping me", "ping"),
-    }),
-  )
+  bot.command("start", async (ctx) => {
+    await ctx.reply(
+      "سلام 👋 به Kia Media Downloader خوش اومدی!\n\nلینک ویدیوی یوتیوب رو ارسال کن تا کیفیت‌های قابل انتخاب رو ببینی."
+    );
+  });
 
-  bot.command("help", (ctx) =>
-    ctx.reply(["Commands:", "/start  say hello", "/help   this list", "/ping   check I am awake", "/id     show chat and user ids", "", "Send me any text and I echo it back."].join("\n")),
-  )
+  bot.command("help", async (ctx) => {
+    await ctx.reply(
+      "راهنمای ربات:\n\n/start - شروع\n/help - راهنما\n\nلینک ویدیو رو ارسال کن."
+    );
+  });
 
-  bot.command("ping", (ctx) => ctx.reply("pong"))
+  bot.command("ping", (ctx) => ctx.reply("ربات فعاله ✅"));
 
-  bot.command("id", (ctx) => ctx.reply(`Chat id: ${ctx.chat.id}\nYour id: ${ctx.from?.id ?? "unknown"}`))
+  bot.on("message:text", async (ctx) => {
+    const url = ctx.message.text.trim();
 
-  bot.callbackQuery("ping", (ctx) => ctx.answerCallbackQuery({ text: "pong" }))
+    if (!/^https?:\/\//i.test(url)) {
+      return ctx.reply("لطفاً لینک ویدیو رو ارسال کن.");
+    }
 
-  bot.on("message:text", (ctx) => ctx.reply(ctx.message.text))
+    if (!/(youtube\.com|youtu\.be)/i.test(url)) {
+      return ctx.reply("فعلاً فقط لینک یوتیوب پشتیبانی می‌شه.");
+    }
+
+    const keyboard = new InlineKeyboard()
+      .text("720p", "quality:720")
+      .text("1080p", "quality:1080")
+      .row()
+      .text("دانلود ابری ☁️", "quality:cloud");
+
+    await ctx.reply(
+      "لینک دریافت شد! 🎬\n\nکیفیت موردنظرت رو انتخاب کن:",
+      { reply_markup: keyboard }
+    );
+  });
+
+  bot.callbackQuery(/^quality:/, async (ctx) => {
+    const choice = ctx.callbackQuery.data.split(":")[1];
+
+    const messages = {
+      "720": "کیفیت 720p انتخاب شد.",
+      "1080": "کیفیت 1080p انتخاب شد.",
+      "cloud": "گزینه دانلود ابری انتخاب شد ☁️"
+    };
+
+    await ctx.answerCallbackQuery();
+    await ctx.reply(
+      messages[choice] + "\n\nموتور دانلود هنوز باید به ربات متصل بشه."
+    );
+  });
 }
