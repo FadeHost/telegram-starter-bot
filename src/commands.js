@@ -1,24 +1,49 @@
-// Your bot's behaviour. Add commands here; grammY's docs (grammy.dev) cover
-// keyboards, sessions, files, inline queries and everything else.
 
 import { InlineKeyboard } from "grammy"
 
 export function registerCommands(bot) {
   bot.command("start", (ctx) =>
-    ctx.reply(`Hi ${ctx.from?.first_name ?? "there"}. I am alive and hosted on FadeHost. Send /help to see what I can do.`, {
-      reply_markup: new InlineKeyboard().text("Ping me", "ping"),
-    }),
+    ctx.reply(
+      `سلام ${ctx.from?.first_name ?? "دوست من"} 🌱
+
+من دستیار هوشمند تحصیلی تو هستم.
+
+قراره در برنامه‌ریزی درسی، مدیریت امتحانات، آموزش حسابداری و آزمون‌گیری کمکت کنم.
+
+برای دیدن امکاناتم /help رو بزن.`,
+      {
+        reply_markup: new InlineKeyboard().text("آزمایش ربات", "ping"),
+      },
+    ),
   )
 
   bot.command("help", (ctx) =>
-    ctx.reply(["Commands:", "/start  say hello", "/help   this list", "/ping   check I am awake", "/id     show chat and user ids", "", "Send me any text and I echo it back."].join("\n")),
+    ctx.reply(
+      [
+        "📚 راهنمای دستیار تحصیلی",
+        "",
+        "/start - شروع کار",
+        "/help - راهنما",
+        "/ping - آزمایش اتصال",
+        "/id - شناسه کاربری",
+        "",
+        "امکانات هوشمند به‌زودی فعال می‌شوند."
+      ].join("\n"),
+    ),
   )
 
-  bot.command("ping", (ctx) => ctx.reply("pong"))
+  bot.command("ping", (ctx) => ctx.reply("ربات فعاله و آماده کاره ✅"))
 
-  bot.command("id", (ctx) => ctx.reply(`Chat id: ${ctx.chat.id}\nYour id: ${ctx.from?.id ?? "unknown"}`))
+  bot.command("id", (ctx) =>
+    ctx.reply(`شناسه گفتگو: ${ctx.chat.id}\nشناسه کاربر: ${ctx.from?.id ?? "نامشخص"}`),
+  )
 
-  bot.callbackQuery("ping", (ctx) => ctx.answerCallbackQuery({ text: "pong" }))
+  bot.callbackQuery("ping", async (ctx) => {
+    await ctx.answerCallbackQuery({ text: "ربات فعاله!" })
+  })
 
-  bot.on("message:text", (ctx) => ctx.reply(ctx.message.text))
+  bot.on("message:text", (ctx) => {
+    ctx.reply("پیامت دریافت شد. 📝 قابلیت هوشمند من در حال آماده‌سازی است.")
+  })
 }
+
