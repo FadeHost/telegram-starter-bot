@@ -1,45 +1,69 @@
 
 import { InlineKeyboard } from "grammy";
 
-const ADMIN_ID = 8276444650;
+const ADMIN_ID = Number(process.env.ADMIN_ID || 8276444650);
 
 const products = [
-  { id: "stars", name: "⭐ Telegram Stars", description: "خرید استارز تلگرام" },
-  { id: "ton", name: "💎 TON", description: "خدمات مرتبط با TON" },
-  { id: "premium", name: "👑 Telegram Premium", description: "اشتراک تلگرام پرمیوم" },
-  { id: "gifts", name: "🎁 Telegram Gifts", description: "انواع گیفت تلگرام" },
-  { id: "boost", name: "🚀 Telegram Boost", description: "خدمات بوست تلگرام" },
-  { id: "reactions", name: "❤️ Post Reactions", description: "ری‌اکشن پست تلگرام" },
-  { id: "polls", name: "📊 Poll Services", description: "خدمات نظرسنجی" },
-  { id: "instagram", name: "📸 Instagram Services", description: "خدمات محتوایی اینستاگرام" }
+  {
+    id: "stars",
+    name: "⭐ Telegram Stars",
+    description: "اطلاعات و ثبت درخواست خدمات استارز تلگرام"
+  },
+  {
+    id: "ton",
+    name: "💎 TON",
+    description: "اطلاعات خدمات مرتبط با TON"
+  },
+  {
+    id: "premium",
+    name: "👑 Telegram Premium",
+    description: "اطلاعات اشتراک تلگرام پرمیوم"
+  },
+  {
+    id: "gifts",
+    name: "🎁 Telegram Gifts",
+    description: "اطلاعات انواع گیفت تلگرام"
+  },
+  {
+    id: "boost",
+    name: "🚀 Telegram Boost",
+    description: "اطلاعات خدمات بوست تلگرام"
+  },
+  {
+    id: "reactions",
+    name: "❤️ Post Reactions",
+    description: "اطلاعات خدمات ری‌اکشن پست"
+  }
 ];
 
 const requests = new Map();
 
+function mainKeyboard() {
+  return new InlineKeyboard()
+    .text("🛍 مشاهده محصولات", "products")
+    .row()
+    .text("📦 درخواست‌های من", "myrequests")
+    .row()
+    .text("📞 پشتیبانی", "support");
+}
+
 export function registerCommands(bot) {
 
   bot.command("start", async (ctx) => {
-    const keyboard = new InlineKeyboard()
-      .text("🛍 مشاهده محصولات", "products")
-      .row()
-      .text("📦 درخواست‌های من", "myrequests")
-      .row()
-      .text("📞 پشتیبانی", "support");
-
     await ctx.reply(
       "💎 به SOSHIANCE SHOP خوش آمدید!\n\n" +
       "فروشگاه خدمات دیجیتال تلگرام\n\n" +
-      "برای مشاهده محصولات از منوی زیر استفاده کنید.",
-      { reply_markup: keyboard }
+      "برای مشاهده محصولات، از منوی زیر استفاده کنید.",
+      { reply_markup: mainKeyboard() }
     );
   });
 
   bot.command("help", async (ctx) => {
     await ctx.reply(
-      "راهنمای ربات SOSHIANCE SHOP\n\n" +
+      "📚 راهنمای ربات\n\n" +
       "/start - منوی اصلی\n" +
-      "/help - راهنما\n\n" +
-      "برای ثبت درخواست، محصول موردنظر را انتخاب کنید."
+      "/help - راهنما\n" +
+      "/orders - مدیریت درخواست‌ها (مدیر)"
     );
   });
 
@@ -53,7 +77,7 @@ export function registerCommands(bot) {
     keyboard.text("🔙 بازگشت", "home");
 
     await ctx.editMessageText(
-      "🛍 فهرست محصولات SOSHIANCE SHOP\n\nمحصول موردنظر را انتخاب کنید:",
+      "🛍 محصولات SOSHIANCE SHOP\n\nمحصول موردنظر را انتخاب کن:",
       { reply_markup: keyboard }
     );
 
@@ -61,25 +85,24 @@ export function registerCommands(bot) {
   });
 
   bot.callbackQuery(/^product:(.+)$/, async (ctx) => {
-    const id = ctx.match[1];
-    const product = products.find(p => p.id === id);
+    const product = products.find(p => p.id === ctx.match[1]);
 
     if (!product) {
-      return ctx.answerCallbackQuery({
+      await ctx.answerCallbackQuery({
         text: "محصول پیدا نشد.",
         show_alert: true
       });
+      return;
     }
 
     const keyboard = new InlineKeyboard()
-      .text("📝 ثبت درخواست", `request:${id}`)
+      .text("📝 ثبت درخواست", `request:${product.id}`)
       .row()
-      .text("🔙 محصولات", "products");
+      .text("🔙 بازگشت به محصولات", "products");
 
     await ctx.editMessageText(
-      `${product.name}\n\n` +
-      `${product.description}\n\n` +
-      "برای دریافت اطلاعات و ثبت درخواست، دکمه زیر را بزنید.",
+      `${product.name}\n\n${product.description}\n\n` +
+      "برای ثبت درخواست، دکمه زیر را انتخاب کن.",
       { reply_markup: keyboard }
     );
 
@@ -87,41 +110,55 @@ export function registerCommands(bot) {
   });
 
   bot.callbackQuery(/^request:(.+)$/, async (ctx) => {
-    const id = ctx.match[1];
-    const product = products.find(p => p.id === id);
+    const product = products.find(p => p.id === ctx.match[1]);
 
     if (!product) {
-      return ctx.answerCallbackQuery({ text: "محصول پیدا نشد." });
+      await ctx.answerCallbackQuery({
+        text: "محصول پیدا نشد."
+      });
+      return;
     }
 
     const requestId = `${Date.now()}-${ctx.from.id}`;
 
-    requests.set(requestId, {
+    const item = {
       userId: ctx.from.id,
-      username: ctx.from.username || "بدون نام کاربری",
+      name: ctx.from.first_name || "نامشخص",
+      username: ctx.from.username || "ندارد",
       product: product.name,
       status: "در انتظار بررسی"
-    });
+    };
 
-    await bot.api.sendMessage(
-      ADMIN_ID,
-      "📥 درخواست جدید SOSHIANCE SHOP\n\n" +
-      `🆔 کد درخواست: ${requestId}\n` +
-      `👤 نام: ${ctx.from.first_name || "نامشخص"}\n` +
-      `🔗 آیدی: @${ctx.from.username || "ندارد"}\n` +
-      `🆔 شناسه کاربر: ${ctx.from.id}\n` +
-      `🛍 محصول: ${product.name}\n\n` +
-      "وضعیت: در انتظار بررسی"
-    );
+    requests.set(requestId, item);
 
-    await ctx.editMessageText(
-      "✅ درخواست شما ثبت شد!\n\n" +
-      `محصول: ${product.name}\n` +
-      `کد پیگیری: ${requestId}\n\n` +
-      "درخواست برای مدیریت فروشگاه ارسال شد."
-    );
+    try {
+      await bot.api.sendMessage(
+        ADMIN_ID,
+        "📥 درخواست جدید SOSHIANCE SHOP\n\n" +
+        `🆔 کد درخواست: ${requestId}\n` +
+        `👤 نام: ${item.name}\n` +
+        `🔗 آیدی: @${item.username}\n` +
+        `🛍 محصول: ${item.product}\n` +
+        `📌 وضعیت: ${item.status}`
+      );
 
-    await ctx.answerCallbackQuery("درخواست ثبت شد.");
+      await ctx.editMessageText(
+        "✅ درخواست شما ثبت شد!\n\n" +
+        `🛍 محصول: ${product.name}\n` +
+        `🆔 کد پیگیری: ${requestId}\n\n` +
+        "درخواست برای مدیریت فروشگاه ارسال شد."
+      );
+
+      await ctx.answerCallbackQuery("درخواست ثبت شد.");
+
+    } catch (error) {
+      requests.delete(requestId);
+
+      await ctx.answerCallbackQuery({
+        text: "ارسال درخواست ناموفق بود. دوباره تلاش کن.",
+        show_alert: true
+      });
+    }
   });
 
   bot.callbackQuery("myrequests", async (ctx) => {
@@ -130,36 +167,29 @@ export function registerCommands(bot) {
 
     if (userRequests.length === 0) {
       await ctx.answerCallbackQuery({
-        text: "هنوز درخواستی ثبت نکرده‌اید.",
+        text: "هنوز درخواستی ثبت نکرده‌ای.",
         show_alert: true
       });
       return;
     }
 
-    const text = userRequests.map(([id, item]) =>
+    const message = userRequests.map(([id, item]) =>
       `🛍 ${item.product}\n🆔 ${id}\n📌 ${item.status}`
     ).join("\n\n");
 
-    await ctx.reply("📦 درخواست‌های شما:\n\n" + text);
+    await ctx.reply("📦 درخواست‌های شما:\n\n" + message);
     await ctx.answerCallbackQuery();
   });
 
   bot.callbackQuery("support", async (ctx) => {
     await ctx.answerCallbackQuery();
-    await ctx.reply("📞 پشتیبانی فروشگاه:\n@Soshiance_Of");
+    await ctx.reply("📞 پشتیبانی SOSHIANCE SHOP:\n@Soshiance_Of");
   });
 
   bot.callbackQuery("home", async (ctx) => {
-    const keyboard = new InlineKeyboard()
-      .text("🛍 مشاهده محصولات", "products")
-      .row()
-      .text("📦 درخواست‌های من", "myrequests")
-      .row()
-      .text("📞 پشتیبانی", "support");
-
     await ctx.editMessageText(
       "💎 به SOSHIANCE SHOP خوش آمدید!",
-      { reply_markup: keyboard }
+      { reply_markup: mainKeyboard() }
     );
 
     await ctx.answerCallbackQuery();
@@ -167,19 +197,26 @@ export function registerCommands(bot) {
 
   bot.command("orders", async (ctx) => {
     if (ctx.from.id !== ADMIN_ID) {
-      return ctx.reply("⛔ دسترسی ندارید.");
+      await ctx.reply("⛔ شما اجازه دسترسی ندارید.");
+      return;
     }
 
     if (requests.size === 0) {
-      return ctx.reply("هنوز درخواستی ثبت نشده است.");
+      await ctx.reply("هنوز درخواستی ثبت نشده است.");
+      return;
     }
 
-    const text = [...requests.entries()].map(([id, item]) =>
-      `🆔 ${id}\n👤 ${item.username}\n🛍 ${item.product}\n📌 ${item.status}`
+    const message = [...requests.entries()].map(([id, item]) =>
+      `🆔 ${id}\n` +
+      `👤 ${item.name}\n` +
+      `🛍 ${item.product}\n` +
+      `📌 ${item.status}`
     ).join("\n\n");
 
-    await ctx.reply("📋 درخواست‌های ثبت‌شده:\n\n" + text);
+    await ctx.reply("📋 درخواست‌های فروشگاه:\n\n" + message);
   });
 
-  bot.command("ping", (ctx) => ctx.reply("Pong! 🟢"));
+  bot.command("ping", async (ctx) => {
+    await ctx.reply("🟢 SOSHIANCE SHOP فعال است!");
+  });
 }
