@@ -1,6 +1,4 @@
 
-import { InlineKeyboard } from "grammy";
-
 const ADMIN_ID = Number(process.env.ADMIN_ID || "8276444650");
 
 const products = [
