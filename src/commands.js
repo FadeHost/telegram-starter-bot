@@ -1,24 +1,43 @@
-// Your bot's behaviour. Add commands here; grammY's docs (grammy.dev) cover
-// keyboards, sessions, files, inline queries and everything else.
+import { InlineKeyboard } from "grammy";
 
-import { InlineKeyboard } from "grammy"
+const circles = [];
 
 export function registerCommands(bot) {
-  bot.command("start", (ctx) =>
-    ctx.reply(`Hi ${ctx.from?.first_name ?? "there"}. I am alive and hosted on FadeHost. Send /help to see what I can do.`, {
-      reply_markup: new InlineKeyboard().text("Ping me", "ping"),
-    }),
-  )
+  const keyboard = new InlineKeyboard()
+    .text("🎲 Случайный кружок", "random_circle");
 
-  bot.command("help", (ctx) =>
-    ctx.reply(["Commands:", "/start  say hello", "/help   this list", "/ping   check I am awake", "/id     show chat and user ids", "", "Send me any text and I echo it back."].join("\n")),
-  )
+  bot.command("start", async (ctx) => {
+    await ctx.reply(
+      "🎲 Добро пожаловать в Random Circles!\n\nЗдесь можно смотреть случайные кружки и делиться своими.\n\nОтправь мне кружок, чтобы добавить его в коллекцию!",
+      { reply_markup: keyboard }
+    );
+  });
 
-  bot.command("ping", (ctx) => ctx.reply("pong"))
+  bot.callbackQuery("random_circle", async (ctx) => {
+    await ctx.answerCallbackQuery();
 
-  bot.command("id", (ctx) => ctx.reply(`Chat id: ${ctx.chat.id}\nYour id: ${ctx.from?.id ?? "unknown"}`))
+    if (circles.length === 0) {
+      return ctx.reply("Пока кружков нет. Будь первым, кто отправит свой!");
+    }
 
-  bot.callbackQuery("ping", (ctx) => ctx.answerCallbackQuery({ text: "pong" }))
+    const random = circles[
+      Math.floor(Math.random() * circles.length)
+    ];
 
-  bot.on("message:text", (ctx) => ctx.reply(ctx.message.text))
+    await ctx.replyWithVideoNote(random);
+  });
+
+  bot.on("message:video_note", async (ctx) => {
+    const id = ctx.message.video_note.file_id;
+
+    if (!circles.includes(id)) {
+      circles.push(id);
+    }
+
+    await ctx.reply("✅ Кружок добавлен! Спасибо!");
+  });
+
+  bot.command("help", async (ctx) => {
+    await ctx.reply("Отправь кружок или нажми 🎲 Случайный кружок.");
+  });
 }
